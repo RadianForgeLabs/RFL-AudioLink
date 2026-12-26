@@ -214,6 +214,9 @@ std::string serialize_status_json(const EngineStatusSnapshot& s) {
         << "\"engineSampleRate\":" << s.engine_sample_rate << ","
         << "\"engineChannels\":" << s.engine_channels << ","
         << "\"captureFrames\":" << s.capture_frames << ","
+        << "\"masterVolume\":" << s.master_volume << ","
+        << "\"masterMuted\":" << (s.master_muted ? "true" : "false") << ","
+        << "\"osVolumeLinked\":" << (s.os_volume_linked ? "true" : "false") << ","
         << "\"note\":\"" << json_escape(s.note) << "\","
         << "\"outputs\":[";
     for (size_t i = 0; i < s.outputs.size(); ++i) {
@@ -507,6 +510,15 @@ std::string IpcServer::process_command(const std::string& json_line) {
         return ok ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"Output not found\"}";
     }
 
+    if (cmd == "set_master_volume") {
+        double vol = 1.0;
+        if (!json_get_double(json_line, "volume", vol)) {
+            return "{\"ok\":false,\"error\":\"Missing volume\"}";
+        }
+        engine_.set_master_volume(static_cast<float>(vol));
+        return "{\"ok\":true}";
+    }
+
     if (cmd == "set_master_mute") {
         bool muted = false;
         if (!json_get_bool(json_line, "muted", muted)) {
@@ -514,6 +526,29 @@ std::string IpcServer::process_command(const std::string& json_line) {
         }
         engine_.set_master_mute(muted);
         return "{\"ok\":true}";
+    }
+
+    if (cmd == "auto_sync") {
+        const auto rep = engine_.run_auto_sync();
+        std::ostringstream oss;
+        oss << "{\"ok\":" << (rep.ok ? "true" : "false")
+            << ",\"message\":\"" << json_escape(rep.message) << "\""
+            << ",\"results\":[";
+        for (size_t i = 0; i < rep.results.size(); ++i) {
+            const auto& r = rep.results[i];
+            if (i > 0) oss << ",";
+            oss << "{"
+                << "\"endpointId\":\"" << json_escape(wide_to_utf8(r.endpoint_id)) << "\","
+                << "\"friendlyName\":\"" << json_escape(wide_to_utf8(r.friendly_name)) << "\","
+                << "\"detected\":" << (r.detected ? "true" : "false") << ","
+                << "\"measuredLatencyMs\":" << r.measured_latency_ms << ","
+                << "\"appliedDelayMs\":" << r.applied_delay_ms << ","
+                << "\"snr\":" << r.snr << ","
+                << "\"note\":\"" << json_escape(r.note) << "\""
+                << "}";
+        }
+        oss << "]}";
+        return oss.str();
     }
 
     return "{\"ok\":false,\"error\":\"Unknown command: " + json_escape(cmd) + "\"}";

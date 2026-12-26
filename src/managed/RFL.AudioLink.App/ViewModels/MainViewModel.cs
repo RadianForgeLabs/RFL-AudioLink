@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Media.Imaging;
 using RFL.AudioLink.App.Services;
 using RFL.AudioLink.Contracts.Models;
 using RFL.AudioLink.Contracts.Storage;
@@ -15,6 +16,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly HostProcessService _host = new();
     private readonly SettingsRepository _settingsRepo = new();
+    private readonly MediaControlService _media;
     private readonly DispatcherQueue _dispatcher;
     private readonly Action<ElementTheme> _applyTheme;
     private readonly Action<string> _updateTrayTooltip;
@@ -25,6 +27,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private Dictionary<string, SavedOutputProfile> _profiles = new(StringComparer.OrdinalIgnoreCase);
     private AppSettings _settings = new();
     private bool _loadingSettings;
+    private bool _updatingMasterFromEngine;
     private bool _disposed;
 
     public MainViewModel(
@@ -35,6 +38,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _dispatcher = dispatcher;
         _applyTheme = applyTheme;
         _updateTrayTooltip = updateTrayTooltip;
+        _media = new MediaControlService(dispatcher, ApplyMediaSnapshot);
         DatabasePath = _settingsRepo.DatabasePath;
         PipeName = _host.PipeName;
     }
@@ -52,6 +56,33 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty]
     public partial bool IsMasterMuted { get; set; }
+
+    [ObservableProperty]
+    public partial double MasterVolumePercent { get; set; } = 100.0;
+
+    [ObservableProperty]
+    public partial bool OsVolumeLinked { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsCalibrating { get; set; }
+
+    [ObservableProperty]
+    public partial string MediaTitle { get; set; } = "No media playing";
+
+    [ObservableProperty]
+    public partial string MediaArtist { get; set; } = "Play music or video to control it here";
+
+    [ObservableProperty]
+    public partial string MediaSourceApp { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsMediaPlaying { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasMediaSession { get; set; }
+
+    [ObservableProperty]
+    public partial BitmapImage? MediaThumbnail { get; set; }
 
     [ObservableProperty]
     public partial string StatusHeadline { get; set; } = "Starting engine host…";
@@ -101,6 +132,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string PrimaryButtonText => IsRunning ? "Stop Streaming" : "Start Multi-Audio";
     public string PrimaryButtonGlyph => IsRunning ? "\uE71A" : "\uE768";
     public string MasterMuteLabel => IsMasterMuted ? "Unmute" : "Mute All";
+    public string MasterMuteGlyph => IsMasterMuted ? "\uE74F" : "\uE767";
+    public string MasterVolumeLabel => $"{Math.Round(MasterVolumePercent)}%";
+    public string AutoSyncLabel => IsCalibrating ? "Syncing…" : "Auto Sync";
+    public string MediaPlayPauseGlyph => IsMediaPlaying ? "\uE769" : "\uE768";
+    public Visibility MediaThumbVisibility => MediaThumbnail is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility MediaFallbackIconVisibility => MediaThumbnail is null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility MediaSourceVisibility => string.IsNullOrWhiteSpace(MediaSourceApp) ? Visibility.Collapsed : Visibility.Visible;
     public string TargetBufferLabel => $"{Math.Round(TargetBufferMs)} ms";
     public string OutputSlotSummary
     {
@@ -179,6 +217,92 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             IsConnected = false;
             StatusHeadline = "Engine host unavailable";
             ErrorMessage = ex.Message;
+        }
+
+        _ = _media.InitializeAsync();
+    }
+
+    private void ApplyMediaSnapshot(MediaSessionSnapshot snap)
+    {
+        HasMediaSession = snap.HasSession;
+        MediaTitle = snap.Title;
+        MediaArtist = snap.Artist;
+        MediaSourceApp = snap.SourceApp;
+        IsMediaPlaying = snap.IsPlaying;
+        MediaThumbnail = snap.Thumbnail;
+        OnPropertyChanged(nameof(MediaPlayPauseGlyph));
+        OnPropertyChanged(nameof(MediaThumbVisibility));
+        OnPropertyChanged(nameof(MediaFallbackIconVisibility));
+        OnPropertyChanged(nameof(MediaSourceVisibility));
+    }
+
+    [RelayCommand]
+    private Task MediaPlayPauseAsync() => _media.TogglePlayPauseAsync();
+
+    [RelayCommand]
+    private Task MediaNextAsync() => _media.NextAsync();
+
+    [RelayCommand]
+    private Task MediaPreviousAsync() => _media.PreviousAsync();
+
+    [RelayCommand]
+    private async Task AutoSyncAsync()
+    {
+        if (!IsConnected || !IsRunning || IsCalibrating)
+        {
+            if (!IsRunning)
+            {
+                ErrorMessage = "Start streaming first, then click Auto Sync to measure headset latencies.";
+            }
+            return;
+        }
+
+        ErrorMessage = string.Empty;
+        IsCalibrating = true;
+        OnPropertyChanged(nameof(AutoSyncLabel));
+        BannerMessage = "Auto Sync listening via microphone — playing short quiet chirps through each headset one at a time…";
+
+        try
+        {
+            var resp = await _host.Client.AutoSyncAsync();
+            if (resp.Ok)
+            {
+                BannerMessage = resp.Message;
+                foreach (var r in resp.Results.Where(x => x.Detected))
+                {
+                    var vm = Devices.FirstOrDefault(d => string.Equals(d.EndpointId, r.EndpointId, StringComparison.OrdinalIgnoreCase));
+                    if (vm is not null)
+                    {
+                        vm.DelayMs = Math.Round(r.AppliedDelayMs);
+                    }
+                }
+            }
+            else
+            {
+                ErrorMessage = resp.Message;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Auto Sync failed: {ex.Message}";
+        }
+        finally
+        {
+            IsCalibrating = false;
+            OnPropertyChanged(nameof(AutoSyncLabel));
+        }
+    }
+
+    partial void OnMasterVolumePercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(MasterVolumeLabel));
+        if (!_updatingMasterFromEngine && IsConnected)
+        {
+            double scalar = Math.Clamp(value / 100.0, 0.0, 1.0);
+            _ = Task.Run(async () =>
+            {
+                try { await _host.Client.SetMasterVolumeAsync(scalar); } catch { }
+            });
         }
     }
 
@@ -364,6 +488,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         IsMasterMuted = !IsMasterMuted;
         OnPropertyChanged(nameof(MasterMuteLabel));
+        OnPropertyChanged(nameof(MasterMuteGlyph));
         if (IsConnected)
         {
             try
@@ -716,7 +841,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void ApplyEngineStatus(EngineStatusDto status)
     {
         IsRunning = status.IsRunning;
-        BannerMessage = status.Note;
+        OsVolumeLinked = status.OsVolumeLinked;
+        _updatingMasterFromEngine = true;
+        try
+        {
+            double pct = Math.Round(Math.Clamp(status.MasterVolume, 0.0, 1.0) * 100.0);
+            if (Math.Abs(MasterVolumePercent - pct) >= 1.0)
+            {
+                MasterVolumePercent = pct;
+            }
+            if (IsMasterMuted != status.MasterMuted)
+            {
+                IsMasterMuted = status.MasterMuted;
+                OnPropertyChanged(nameof(MasterMuteLabel));
+                OnPropertyChanged(nameof(MasterMuteGlyph));
+            }
+        }
+        finally
+        {
+            _updatingMasterFromEngine = false;
+        }
+        if (!IsCalibrating && !string.IsNullOrEmpty(status.Note))
+        {
+            BannerMessage = status.Note;
+        }
         if (status.IsRunning)
         {
             string source = status.Mode switch
@@ -793,6 +941,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _media.Dispose();
         lock (_profileLock)
         {
             foreach (var cts in _profileSaveTimers.Values)

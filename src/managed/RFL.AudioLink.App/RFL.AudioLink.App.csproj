@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <Content Include="Assets\rfl-audiolink.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\rfl-audiolink-logo.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

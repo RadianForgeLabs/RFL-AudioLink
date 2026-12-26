@@ -96,6 +96,10 @@ void OutputPipeline::set_volume(float volume) noexcept {
     volume_.store(std::clamp(volume, 0.0f, 1.5f), std::memory_order_release);
 }
 
+void OutputPipeline::set_master_gain(float gain) noexcept {
+    master_gain_.store(std::clamp(gain, 0.0f, 1.0f), std::memory_order_release);
+}
+
 void OutputPipeline::set_muted(bool muted) noexcept {
     muted_.store(muted, std::memory_order_release);
 }
@@ -517,7 +521,9 @@ bool OutputPipeline::run_session(bool& fatal_skip_reconnect) {
 
         delay_line_.process(resampled_buf.data(), delayed_buf.data(), frames_available);
 
-        const float target_gain = muted_.load(std::memory_order_relaxed) ? 0.0f : volume_.load(std::memory_order_relaxed);
+        const float target_gain = muted_.load(std::memory_order_relaxed)
+            ? 0.0f
+            : (volume_.load(std::memory_order_relaxed) * master_gain_.load(std::memory_order_relaxed));
         // Simple gentle per-buffer gain smoothing to avoid clicks on slider drag or mute toggle.
         const float gain_step = (target_gain - smoothed_gain) / static_cast<float>(frames_available);
         float peak = 0.0f;

@@ -20,6 +20,7 @@ public sealed partial class MainWindow : Window
     private readonly nint _hwnd;
     private readonly AppWindow _appWindow;
     private readonly TrayIconService _tray;
+    private readonly OverlayWindow _overlay;
     private bool _exiting;
 
     public MainViewModel ViewModel { get; }
@@ -31,7 +32,7 @@ public sealed partial class MainWindow : Window
         _hwnd = WindowNative.GetWindowHandle(this);
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
-        _appWindow.Resize(new Windows.Graphics.SizeInt32(980, 740));
+        _appWindow.Resize(new Windows.Graphics.SizeInt32(1020, 780));
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "rfl-audiolink.ico");
         if (File.Exists(iconPath))
         {
@@ -45,17 +46,21 @@ public sealed partial class MainWindow : Window
             ApplyTheme,
             tip => _tray?.UpdateTooltip(tip));
 
+        _overlay = new OverlayWindow(ViewModel, RestoreFullApp);
+
+        // Hotkey Alt+R & tray left-click toggle ONLY the compact Overlay popup.
+        // Tray right-click menu offers BOTH "Open Overlay (Alt+R)" and "Open Full App".
         _tray = new TrayIconService(
             _hwnd,
             () => ViewModel.GetTrayStatusSummary(),
             () => ViewModel.IsMasterMuted,
-            RestoreFromTray,
-            TogglePopup,
+            () => DispatcherQueue.TryEnqueue(() => _overlay.ToggleOverlay()),
+            RestoreFullApp,
             () => DispatcherQueue.TryEnqueue(() => _ = ViewModel.ToggleMasterMuteCommand.ExecuteAsync(null)),
             () => DispatcherQueue.TryEnqueue(() => _ = ExitApplicationAsync()));
 
         ViewModel.HotkeyLabel = _tray.IsHotkeyRegistered
-            ? "Alt+R"
+            ? "Alt+R (Overlay)"
             : "Alt+R in use";
 
         if (startMinimized)
@@ -69,34 +74,20 @@ public sealed partial class MainWindow : Window
     private void ApplyTheme(ElementTheme theme)
     {
         RootGrid.RequestedTheme = theme;
+        _overlay?.ApplyTheme(theme);
     }
 
-    private void RestoreFromTray()
+    private void RestoreFullApp()
     {
         DispatcherQueue.TryEnqueue(() =>
         {
+            _overlay.HideOverlay();
             _appWindow.Show();
             ShowWindow(_hwnd, SwRestore);
-            // Brief topmost toggle reliably pops the popup above the active app on Alt+R.
             SetWindowPos(_hwnd, HwndTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             SetWindowPos(_hwnd, HwndNoTopMost, 0, 0, 0, 0, SwpNoMove | SwpNoSize | SwpShowWindow);
             SetForegroundWindow(_hwnd);
             Activate();
-        });
-    }
-
-    private void TogglePopup()
-    {
-        DispatcherQueue.TryEnqueue(() =>
-        {
-            if (_appWindow.IsVisible && GetForegroundWindow() == _hwnd)
-            {
-                _appWindow.Hide();
-            }
-            else
-            {
-                RestoreFromTray();
-            }
         });
     }
 
@@ -129,6 +120,7 @@ public sealed partial class MainWindow : Window
     {
         if (_exiting) return;
         _exiting = true;
+        _overlay.ClosePermanently();
         _tray.Dispose();
         await ViewModel.ShutdownAsync();
         ViewModel.Dispose();
@@ -140,9 +132,6 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(nint hWnd);
-
-    [DllImport("user32.dll")]
-    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool SetWindowPos(nint hWnd, nint hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);

@@ -26,6 +26,12 @@ public sealed record IpcResponse
 
     [JsonPropertyName("status")]
     public EngineStatusDto? Status { get; init; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; init; }
+
+    [JsonPropertyName("results")]
+    public List<CalibrationDeviceResultDto>? Results { get; init; }
 }
 
 public sealed class AudioEngineIpcClient : IDisposable
@@ -180,8 +186,22 @@ public sealed class AudioEngineIpcClient : IDisposable
     public Task<IpcResponse> SetDelayMsAsync(string endpointId, double delayMs, CancellationToken ct = default)
         => SendCommandAsync(new { cmd = "set_delay", endpointId, delayMs = Math.Clamp(delayMs, 0.0, 1000.0) }, ct);
 
+    public Task<IpcResponse> SetMasterVolumeAsync(double volume, CancellationToken ct = default)
+        => SendCommandAsync(new { cmd = "set_master_volume", volume = Math.Clamp(volume, 0.0, 1.0) }, ct);
+
     public Task<IpcResponse> SetMasterMuteAsync(bool muted, CancellationToken ct = default)
         => SendCommandAsync(new { cmd = "set_master_mute", muted }, ct);
+
+    public async Task<AutoSyncResponseDto> AutoSyncAsync(CancellationToken ct = default)
+    {
+        var resp = await SendCommandAsync(new { cmd = "auto_sync" }, ct).ConfigureAwait(false);
+        return new AutoSyncResponseDto
+        {
+            Ok = resp.Ok,
+            Message = resp.Message ?? resp.Error ?? string.Empty,
+            Results = resp.Results ?? []
+        };
+    }
 
     private void DisposeConnection()
     {

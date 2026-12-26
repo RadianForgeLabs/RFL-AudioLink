@@ -178,11 +178,56 @@ public sealed record EngineStatusDto
     [JsonPropertyName("captureFrames")]
     public ulong CaptureFrames { get; init; }
 
+    [JsonPropertyName("masterVolume")]
+    public double MasterVolume { get; init; } = 1.0;
+
+    [JsonPropertyName("masterMuted")]
+    public bool MasterMuted { get; init; }
+
+    [JsonPropertyName("osVolumeLinked")]
+    public bool OsVolumeLinked { get; init; }
+
     [JsonPropertyName("note")]
     public string Note { get; init; } = string.Empty;
 
     [JsonPropertyName("outputs")]
     public List<OutputMetricsDto> Outputs { get; init; } = [];
+}
+
+public sealed record CalibrationDeviceResultDto
+{
+    [JsonPropertyName("endpointId")]
+    public string EndpointId { get; init; } = string.Empty;
+
+    [JsonPropertyName("friendlyName")]
+    public string FriendlyName { get; init; } = string.Empty;
+
+    [JsonPropertyName("detected")]
+    public bool Detected { get; init; }
+
+    [JsonPropertyName("measuredLatencyMs")]
+    public double MeasuredLatencyMs { get; init; }
+
+    [JsonPropertyName("appliedDelayMs")]
+    public double AppliedDelayMs { get; init; }
+
+    [JsonPropertyName("snr")]
+    public double Snr { get; init; }
+
+    [JsonPropertyName("note")]
+    public string Note { get; init; } = string.Empty;
+}
+
+public sealed record AutoSyncResponseDto
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; init; }
+
+    [JsonPropertyName("message")]
+    public string Message { get; init; } = string.Empty;
+
+    [JsonPropertyName("results")]
+    public List<CalibrationDeviceResultDto> Results { get; init; } = [];
 }
 
 public sealed record SavedOutputProfile

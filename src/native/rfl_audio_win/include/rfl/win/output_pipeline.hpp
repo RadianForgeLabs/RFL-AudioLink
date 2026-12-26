@@ -48,6 +48,7 @@ public:
 
     // Thread-safe runtime controls (no lock contention with audio thread).
     void set_volume(float volume) noexcept;
+    void set_master_gain(float gain) noexcept;
     void set_muted(bool muted) noexcept;
     void set_delay_ms(double delay_ms) noexcept;
     void set_sync_config(const rfl::audio::SyncConfig& sync_config) noexcept;
@@ -76,6 +77,7 @@ private:
 
     std::atomic<rfl::audio::PipelineState> state_{rfl::audio::PipelineState::Idle};
     std::atomic<float> volume_{1.0f};
+    std::atomic<float> master_gain_{1.0f};
     std::atomic<bool> muted_{false};
     std::atomic<double> manual_delay_ms_{0.0};
     std::atomic<bool> sync_dirty_{false};

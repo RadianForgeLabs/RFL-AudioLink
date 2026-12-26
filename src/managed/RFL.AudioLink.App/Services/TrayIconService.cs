@@ -2,8 +2,11 @@ using System.Runtime.InteropServices;
 
 namespace RFL.AudioLink.App.Services;
 
-// Lightweight Win32 Shell_NotifyIconW system tray integration + global Alt+R hotkey
-// + Explorer restart recovery + single-instance wake message.
+// Lightweight Win32 Shell_NotifyIconW system tray integration:
+// - Right-click menu has TWO clear options: "Open Overlay (Alt+R)" and "Open Full App"
+// - Left-click toggles the compact Overlay popup
+// - Global Alt+R hotkey toggles ONLY the compact Overlay popup
+// - Explorer restart recovery + single-instance wake message
 public sealed class TrayIconService : IDisposable
 {
     public const string ShowWindowMessageName = "RFL.AudioLink.ShowWindow";
@@ -29,9 +32,10 @@ public sealed class TrayIconService : IDisposable
     private const uint TpmReturnCmd = 0x0100;
     private const uint TpmRightButton = 0x0002;
 
-    private const uint CmdOpen = 1001;
-    private const uint CmdMute = 1002;
-    private const uint CmdExit = 1003;
+    private const uint CmdOpenOverlay = 1001;
+    private const uint CmdOpenFullApp = 1002;
+    private const uint CmdMute = 1003;
+    private const uint CmdExit = 1004;
 
     private const int HotkeyId = 0x5246; // 'RF'
     private const uint ModAlt = 0x0001;
@@ -41,8 +45,8 @@ public sealed class TrayIconService : IDisposable
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
     private readonly nint _ownerHwnd;
-    private readonly Action _onOpen;
-    private readonly Action _onTogglePopup;
+    private readonly Action _onToggleOverlay;
+    private readonly Action _onOpenFullApp;
     private readonly Action _onToggleMute;
     private readonly Action _onExit;
     private readonly Func<string> _statusTextProvider;
@@ -62,16 +66,16 @@ public sealed class TrayIconService : IDisposable
         nint ownerHwnd,
         Func<string> statusTextProvider,
         Func<bool> isMutedProvider,
-        Action onOpen,
-        Action onTogglePopup,
+        Action onToggleOverlay,
+        Action onOpenFullApp,
         Action onToggleMute,
         Action onExit)
     {
         _ownerHwnd = ownerHwnd;
         _statusTextProvider = statusTextProvider;
         _isMutedProvider = isMutedProvider;
-        _onOpen = onOpen;
-        _onTogglePopup = onTogglePopup;
+        _onToggleOverlay = onToggleOverlay;
+        _onOpenFullApp = onOpenFullApp;
         _onToggleMute = onToggleMute;
         _onExit = onExit;
         _wndProc = WindowProc;
@@ -87,17 +91,16 @@ public sealed class TrayIconService : IDisposable
         }
         if (_iconHandle == 0)
         {
-            _iconHandle = LoadIconW(0, 32512); // IDI_APPLICATION fallback icon
+            _iconHandle = LoadIconW(0, 32512);
         }
 
         _prevWndProc = SetWindowLongPtrW(_ownerHwnd, -4, Marshal.GetFunctionPointerForDelegate(_wndProc));
 
-        AddTrayIcon("RFL AudioLink — Press Alt+R to open");
+        AddTrayIcon("RFL AudioLink — Alt+R for overlay");
         _hotkeyRegistered = RegisterHotKey(_ownerHwnd, HotkeyId, ModAlt | ModNoRepeat, VkR);
     }
 
     public bool IsHotkeyRegistered => _hotkeyRegistered;
-    public bool IsTrayIconAdded => _added;
 
     private void AddTrayIcon(string tip)
     {
@@ -128,13 +131,13 @@ public sealed class TrayIconService : IDisposable
     {
         if (msg == WmHotKey && wParam.ToInt32() == HotkeyId)
         {
-            _onTogglePopup();
+            _onToggleOverlay();
             return 0;
         }
 
         if (_wmShowWindow != 0 && msg == _wmShowWindow)
         {
-            _onOpen();
+            _onOpenFullApp();
             return 0;
         }
 
@@ -149,7 +152,7 @@ public sealed class TrayIconService : IDisposable
             uint mouseMsg = (uint)(lParam.ToInt64() & 0xFFFF);
             if (mouseMsg is WmLButtonUp or WmLButtonDblClk)
             {
-                _onTogglePopup();
+                _onToggleOverlay();
                 return 0;
             }
             if (mouseMsg == WmRButtonUp)
@@ -170,9 +173,11 @@ public sealed class TrayIconService : IDisposable
         {
             AppendMenuW(menu, MfString | MfGrayed, 0, _statusTextProvider());
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
+            AppendMenuW(menu, MfString, CmdOpenOverlay, _hotkeyRegistered ? "Open Overlay  (Alt+R)" : "Open Overlay");
+            AppendMenuW(menu, MfString, CmdOpenFullApp, "Open Full App");
+            AppendMenuW(menu, MfSeparator, 0, string.Empty);
             bool muted = _isMutedProvider();
             AppendMenuW(menu, MfString | (muted ? MfChecked : 0), CmdMute, muted ? "Unmute Master" : "Quick Mute");
-            AppendMenuW(menu, MfString, CmdOpen, _hotkeyRegistered ? "Open / Hide  (Alt+R)" : "Open / Hide");
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
             AppendMenuW(menu, MfString, CmdExit, "Exit");
 
@@ -181,7 +186,8 @@ public sealed class TrayIconService : IDisposable
             uint cmd = TrackPopupMenu(menu, TpmReturnCmd | TpmRightButton, pt.X, pt.Y, 0, _ownerHwnd, 0);
             switch (cmd)
             {
-                case CmdOpen: _onOpen(); break;
+                case CmdOpenOverlay: _onToggleOverlay(); break;
+                case CmdOpenFullApp: _onOpenFullApp(); break;
                 case CmdMute: _onToggleMute(); break;
                 case CmdExit: _onExit(); break;
             }

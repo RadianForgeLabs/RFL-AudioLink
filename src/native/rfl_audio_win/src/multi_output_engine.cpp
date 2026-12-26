@@ -137,6 +137,20 @@ bool MultiOutputEngine::start(const EngineStartRequest& request, std::string& er
         p->start();
     }
 
+    // Mirror Windows overall volume & mute slider from the virtual capture endpoint
+    // (or selected capture endpoint) so taskbar slider & keyboard volume keys work seamlessly!
+    if (request.mode == rfl::audio::EngineMode::IndependentSplit && !request.capture_endpoint_id.empty()) {
+        volume_watcher_.start(request.capture_endpoint_id, [this](float vol, bool muted) {
+            master_volume_.store(vol, std::memory_order_relaxed);
+            os_master_muted_.store(muted, std::memory_order_release);
+            apply_master_gain();
+        });
+    } else {
+        volume_watcher_.stop();
+        os_master_muted_.store(false, std::memory_order_release);
+    }
+    apply_master_gain();
+
     running_.store(true, std::memory_order_release);
 
     if (request.mode == rfl::audio::EngineMode::TestTone) {
@@ -229,6 +243,8 @@ void MultiOutputEngine::stop() {
     }
 
     capture_.stop();
+    volume_watcher_.stop();
+    os_master_muted_.store(false, std::memory_order_release);
 
     std::vector<std::shared_ptr<OutputPipeline>> to_stop;
     {
@@ -243,23 +259,26 @@ void MultiOutputEngine::stop() {
     mode_.store(rfl::audio::EngineMode::Idle, std::memory_order_release);
 }
 
+void MultiOutputEngine::apply_master_gain() noexcept {
+    const bool muted = master_muted_.load(std::memory_order_acquire) ||
+                       os_master_muted_.load(std::memory_order_acquire);
+    const float gain = muted ? 0.0f : master_volume_.load(std::memory_order_relaxed);
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        p->set_master_gain(gain);
+    }
+}
+
 void MultiOutputEngine::push_to_outputs(const float* interleaved_frames, size_t frames) {
-    if (interleaved_frames == nullptr || frames == 0) {
+    if (interleaved_frames == nullptr || frames == 0 || calibrating_.load(std::memory_order_acquire)) {
         return;
     }
 
-    const float* payload = interleaved_frames;
-    if (master_muted_.load(std::memory_order_relaxed)) {
-        const size_t samples = frames * engine_channels_.load(std::memory_order_relaxed);
-        if (samples <= mute_scratch_.size()) {
-            payload = mute_scratch_.data(); // preallocated zeros
-        }
-    }
-
     // Snapshot shared_ptr list briefly; push_audio itself is wait-free and lock-free.
+    // Master volume and mute scaling is applied smoothly inside each OutputPipeline.
     std::lock_guard<std::mutex> lock(pipelines_mutex_);
     for (auto& p : pipelines_) {
-        p->push_audio(payload, frames);
+        p->push_audio(interleaved_frames, frames);
     }
 }
 
@@ -351,8 +370,195 @@ bool MultiOutputEngine::set_output_delay_ms(const std::wstring& endpoint_id, dou
     return false;
 }
 
+void MultiOutputEngine::set_master_volume(float volume) {
+    const float v = std::clamp(volume, 0.0f, 1.0f);
+    master_volume_.store(v, std::memory_order_relaxed);
+    if (volume_watcher_.is_active()) {
+        volume_watcher_.set_volume(v);
+    }
+    apply_master_gain();
+}
+
 void MultiOutputEngine::set_master_mute(bool muted) {
     master_muted_.store(muted, std::memory_order_release);
+    if (volume_watcher_.is_active()) {
+        volume_watcher_.set_mute(muted);
+    }
+    apply_master_gain();
+}
+
+CalibrationReport MultiOutputEngine::run_auto_sync() {
+    CalibrationReport report{};
+    if (!running_.load(std::memory_order_acquire)) {
+        report.message = "Start streaming before running Auto Sync.";
+        return report;
+    }
+
+    std::vector<std::shared_ptr<OutputPipeline>> copy;
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        for (const auto& p : pipelines_) {
+            const auto st = p->snapshot().state;
+            if (st == rfl::audio::PipelineState::Running) {
+                copy.push_back(p);
+            }
+        }
+    }
+
+    if (copy.size() < 2) {
+        report.message = "Connect and stream at least 2 outputs to auto-sync.";
+        return report;
+    }
+
+    // Save current per-device state so we can restore cleanly on partial/failed calibration.
+    struct SavedState {
+        std::shared_ptr<OutputPipeline> pipeline;
+        bool muted = false;
+        double delay_ms = 0.0;
+        std::wstring id;
+        std::wstring name;
+    };
+    std::vector<SavedState> saved;
+    saved.reserve(copy.size());
+    for (const auto& p : copy) {
+        const auto s = p->snapshot();
+        saved.push_back({p, s.is_muted, s.manual_delay_ms, s.endpoint_id, s.friendly_name});
+    }
+
+    const auto chirp_stereo = AcousticCalibrator::build_chirp_stereo(-15.0);
+    const auto chirp_mono = AcousticCalibrator::build_chirp_mono();
+    const std::vector<float> silence_10ms(480 * 2, 0.0f);
+
+    calibrating_.store(true, std::memory_order_release);
+    // Briefly wait for any in-flight capture callback to exit push_to_outputs.
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+
+    // Ensure full audible probe gain during chirp (restore right after).
+    const float prev_master_vol = master_volume_.load(std::memory_order_relaxed);
+    const bool prev_master_mute = master_muted_.load(std::memory_order_relaxed);
+    const bool prev_os_mute = os_master_muted_.load(std::memory_order_relaxed);
+    for (const auto& s : saved) {
+        s.pipeline->set_master_gain(1.0f);
+        s.pipeline->set_muted(true);
+        s.pipeline->set_delay_ms(0.0);
+    }
+
+    size_t detected_count = 0;
+    double max_latency_ms = 0.0;
+    std::string mic_error;
+
+    for (size_t i = 0; i < saved.size(); ++i) {
+        CalibrationDeviceResult res{};
+        res.endpoint_id = saved[i].id;
+        res.friendly_name = saved[i].name;
+
+        // Unmute ONLY target headset i for its chirp probe.
+        saved[i].pipeline->set_muted(false);
+
+        std::vector<float> recorded;
+        uint32_t rec_sr = 0;
+        std::string rec_err;
+        bool rec_ok = false;
+
+        std::thread mic_thread([&]() {
+            rec_ok = AcousticCalibrator::record_default_mic(780, recorded, rec_sr, rec_err);
+        });
+
+        // Prime target pipeline with 150 ms silence while mic opens and stabilizes.
+        const auto t_start = std::chrono::steady_clock::now();
+        constexpr int kChirpOffsetMs = 160;
+        for (int ms = 0; ms < kChirpOffsetMs; ms += 10) {
+            saved[i].pipeline->push_audio(silence_10ms.data(), 480);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        const double chirp_push_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - t_start).count();
+        saved[i].pipeline->push_audio(chirp_stereo.data(), AcousticCalibrator::kChirpFrames);
+
+        // Keep pipeline primed with silence while listening for the acoustic arrival.
+        for (int ms = 0; ms < 560; ms += 10) {
+            saved[i].pipeline->push_audio(silence_10ms.data(), 480);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+
+        mic_thread.join();
+        saved[i].pipeline->set_muted(true);
+
+        if (!rec_ok) {
+            mic_error = rec_err;
+            res.note = rec_err;
+            report.results.push_back(std::move(res));
+            break;
+        }
+
+        double arr_ms = 0.0;
+        double snr = 0.0;
+        if (AcousticCalibrator::find_chirp_arrival_ms(
+                recorded, rec_sr, chirp_mono, AcousticCalibrator::kSampleRate,
+                chirp_push_ms, chirp_push_ms + 500.0, arr_ms, snr) && snr >= 3.0) {
+            res.detected = true;
+            res.measured_latency_ms = std::max(0.0, arr_ms - chirp_push_ms);
+            res.snr = snr;
+            res.note = "Detected";
+            max_latency_ms = std::max(max_latency_ms, res.measured_latency_ms);
+            ++detected_count;
+        } else {
+            res.snr = snr;
+            res.note = "Low SNR (bring headset closer to mic)";
+        }
+
+        report.results.push_back(std::move(res));
+    }
+
+    // Restore original mutes and master gain.
+    master_volume_.store(prev_master_vol, std::memory_order_relaxed);
+    master_muted_.store(prev_master_mute, std::memory_order_relaxed);
+    os_master_muted_.store(prev_os_mute, std::memory_order_relaxed);
+    for (const auto& s : saved) {
+        s.pipeline->set_muted(s.muted);
+    }
+    apply_master_gain();
+
+    if (!mic_error.empty()) {
+        for (const auto& s : saved) {
+            s.pipeline->set_delay_ms(s.delay_ms);
+        }
+        calibrating_.store(false, std::memory_order_release);
+        report.ok = false;
+        report.message = "Auto Sync failed: " + mic_error;
+        return report;
+    }
+
+    if (detected_count < 2) {
+        for (const auto& s : saved) {
+            s.pipeline->set_delay_ms(s.delay_ms);
+        }
+        calibrating_.store(false, std::memory_order_release);
+        report.ok = false;
+        report.message = "Could not hear at least 2 headsets clearly. Place headsets near the laptop mic, turn volume up, and retry Auto Sync.";
+        return report;
+    }
+
+    std::string summary = "Auto Sync applied: ";
+    bool first = true;
+    for (size_t i = 0; i < report.results.size(); ++i) {
+        auto& r = report.results[i];
+        if (r.detected) {
+            r.applied_delay_ms = std::clamp(max_latency_ms - r.measured_latency_ms, 0.0, 500.0);
+            saved[i].pipeline->set_delay_ms(r.applied_delay_ms);
+        } else {
+            saved[i].pipeline->set_delay_ms(saved[i].delay_ms);
+        }
+        if (!first) summary += ", ";
+        first = false;
+        summary += wide_to_utf8(r.friendly_name) + (r.detected ? (" +" + std::to_string(static_cast<int>(r.applied_delay_ms + 0.5)) + "ms") : " (skipped)");
+    }
+
+    calibrating_.store(false, std::memory_order_release);
+    report.ok = true;
+    report.message = summary;
+    return report;
 }
 
 void MultiOutputEngine::set_sync_config(const rfl::audio::SyncConfig& sync_config) {
@@ -395,6 +601,9 @@ bool MultiOutputEngine::add_output(const EngineOutputSelection& selection, std::
          _wcsicmp(selection.endpoint_id.c_str(), default_id.c_str()) == 0);
 
     auto pipeline = std::make_shared<OutputPipeline>(pcfg);
+    const bool muted = master_muted_.load(std::memory_order_acquire) ||
+                       os_master_muted_.load(std::memory_order_acquire);
+    pipeline->set_master_gain(muted ? 0.0f : master_volume_.load(std::memory_order_relaxed));
 
     {
         std::lock_guard<std::mutex> lock(pipelines_mutex_);
@@ -444,6 +653,9 @@ EngineStatusSnapshot MultiOutputEngine::status() const {
     snap.capture_frames = (snap.mode == rfl::audio::EngineMode::TestTone)
         ? generated_frames_.load(std::memory_order_relaxed)
         : capture_.frames_captured();
+    snap.master_volume = master_volume_.load(std::memory_order_relaxed);
+    snap.master_muted = master_muted_.load(std::memory_order_acquire) || os_master_muted_.load(std::memory_order_acquire);
+    snap.os_volume_linked = volume_watcher_.is_active();
 
     {
         std::lock_guard<std::mutex> lock(meta_mutex_);

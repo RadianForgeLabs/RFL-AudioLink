@@ -3,7 +3,9 @@
 #include "rfl/audio/resampler.hpp"
 #include "rfl/audio/signal_generator.hpp"
 #include "rfl/audio/types.hpp"
+#include "rfl/win/acoustic_calibrator.hpp"
 #include "rfl/win/device_enumerator.hpp"
+#include "rfl/win/endpoint_volume_watcher.hpp"
 #include "rfl/win/output_pipeline.hpp"
 #include "rfl/win/wasapi_capture.hpp"
 
@@ -44,6 +46,9 @@ struct EngineStatusSnapshot {
     uint32_t engine_sample_rate = 48000;
     uint16_t engine_channels = 2;
     uint64_t capture_frames = 0;
+    float master_volume = 1.0f;
+    bool master_muted = false;
+    bool os_volume_linked = false;
     std::string note;
     std::vector<rfl::audio::OutputMetrics> outputs;
 };
@@ -67,23 +72,30 @@ public:
     bool set_output_volume(const std::wstring& endpoint_id, float volume);
     bool set_output_muted(const std::wstring& endpoint_id, bool muted);
     bool set_output_delay_ms(const std::wstring& endpoint_id, double delay_ms);
+    void set_master_volume(float volume);
     void set_master_mute(bool muted);
     void set_sync_config(const rfl::audio::SyncConfig& sync_config);
+    CalibrationReport run_auto_sync();
 
     // Hot add/remove outputs without stopping existing pipelines.
     bool add_output(const EngineOutputSelection& selection, std::string& error_out);
     bool remove_output(const std::wstring& endpoint_id);
 
     [[nodiscard]] bool is_running() const noexcept { return running_.load(std::memory_order_acquire); }
-    [[nodiscard]] bool master_muted() const noexcept { return master_muted_.load(std::memory_order_acquire); }
+    [[nodiscard]] float master_volume() const noexcept { return master_volume_.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool master_muted() const noexcept {
+        return master_muted_.load(std::memory_order_acquire) || os_master_muted_.load(std::memory_order_acquire);
+    }
     EngineStatusSnapshot status() const;
 
 private:
+    void apply_master_gain() noexcept;
     void push_to_outputs(const float* interleaved_frames, size_t frames);
     void generator_loop(rfl::audio::SignalType signal_type, double frequency_hz, double level_dbfs);
     void handle_device_change(const DeviceChangeEvent& ev);
 
     DeviceEnumerator enumerator_;
+    EndpointVolumeWatcher volume_watcher_;
     WasapiCapture capture_;
 
     mutable std::mutex pipelines_mutex_;
@@ -96,8 +108,11 @@ private:
     uint32_t last_capture_sr_ = 0;
 
     std::atomic<bool> running_{false};
+    std::atomic<bool> calibrating_{false};
     std::atomic<bool> stop_generator_{false};
+    std::atomic<float> master_volume_{1.0f};
     std::atomic<bool> master_muted_{false};
+    std::atomic<bool> os_master_muted_{false};
     std::atomic<rfl::audio::EngineMode> mode_{rfl::audio::EngineMode::Idle};
     std::atomic<uint32_t> engine_sample_rate_{48000};
     std::atomic<uint16_t> engine_channels_{2};
