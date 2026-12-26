@@ -125,8 +125,8 @@ public sealed partial class OverlayWindow : Window
 
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
     {
-        // Auto-dismiss compact overlay when user clicks elsewhere, like Windows Quick Settings.
-        if (args.WindowActivationState == WindowActivationState.Deactivated && _appWindow.IsVisible)
+        // Auto-dismiss compact overlay when user clicks elsewhere, unless waiting on a Smart Connect prompt.
+        if (args.WindowActivationState == WindowActivationState.Deactivated && _appWindow.IsVisible && !ViewModel.HasSmartPrompt)
         {
             HideOverlay();
         }
@@ -145,6 +145,10 @@ public sealed partial class OverlayWindow : Window
     {
         if (e.Key == VirtualKey.Escape)
         {
+            if (ViewModel.HasSmartPrompt)
+            {
+                ViewModel.DismissSmartPromptCommand.Execute(null);
+            }
             HideOverlay();
             e.Handled = true;
         }

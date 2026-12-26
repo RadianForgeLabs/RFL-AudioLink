@@ -53,12 +53,13 @@ RadianForgeLabs / RFL Studios
 Quick Start:
 1. Pair and connect 2 to 4 Bluetooth headphones/speakers in Windows Settings.
 2. Launch RFL.AudioLink.App.exe (no administrator rights required).
-   - Press your overlay hotkey (default Alt+R) or click the tray icon for the compact Overlay.
-   - Right-click the tray icon to choose "Open Overlay" or "Open Full App".
+   - Press your overlay hotkey (default Alt+A) or click the tray icon for the compact Overlay.
+   - Right-click the tray icon to choose "Open Overlay" or "Open Full App" (no splash screen).
+   - Clicking the desktop shortcut always plays the RFL Studios splash screen before opening the app.
 3. Choose a routing mode:
    - "Virtual Endpoint (Full Sync)": open Settings -> Virtual Audio Driver to install Speakers (RFL AudioLink), then click "Switch Output (Win+Ctrl+V)" and pick Speakers (RFL AudioLink).
    - "Mirror System Audio": routes system audio to secondary Bluetooth outputs (your Windows default plays directly via OS).
-   - "Test Chime (-24 dBFS)": sends a gentle chime to all selected devices to verify connectivity and manual delay.
+   - Smart Auto-Prompt automatically offers one-click Connect & Play when 2+ Bluetooth devices connect or reconnect.
 4. Optional diagnostics CLI:
    rfl_audiolink_cli.exe list
    rfl_audiolink_cli.exe play-tone --bt-only --seconds 15 --db -28 --report report.md

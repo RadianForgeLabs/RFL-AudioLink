@@ -26,6 +26,7 @@ public sealed class ContractsTests
                 MinimizeToTray = true,
                 ShowHandsFreeEndpoints = true,
                 StartWithWindows = true,
+                AutoPromptDevices = false,
                 HotkeyModifiers = 0x0003, // MOD_ALT | MOD_CONTROL
                 HotkeyKey = "L"
             });
@@ -38,6 +39,7 @@ public sealed class ContractsTests
             Assert.True(loaded.MinimizeToTray);
             Assert.True(loaded.ShowHandsFreeEndpoints);
             Assert.True(loaded.StartWithWindows);
+            Assert.False(loaded.AutoPromptDevices);
             Assert.Equal(0x0003u, loaded.HotkeyModifiers);
             Assert.Equal("L", loaded.HotkeyKey);
 

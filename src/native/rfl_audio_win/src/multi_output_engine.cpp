@@ -137,11 +137,17 @@ bool MultiOutputEngine::start(const EngineStartRequest& request, std::string& er
         p->start();
     }
 
-    // Mirror Windows overall volume & mute slider from the virtual capture endpoint
-    // (or selected capture endpoint) so taskbar slider & keyboard volume keys work seamlessly!
-    if (request.mode == rfl::audio::EngineMode::IndependentSplit && !request.capture_endpoint_id.empty()) {
-        volume_watcher_.start(request.capture_endpoint_id, [this](float vol, bool muted) {
+    // Mirror Windows overall volume & mute slider across BOTH Virtual Endpoint AND Mirror modes
+    // so Quick Settings, taskbar slider, and keyboard media keys always control all routed headsets.
+    const std::wstring vol_watch_id =
+        (request.mode == rfl::audio::EngineMode::IndependentSplit && !request.capture_endpoint_id.empty())
+            ? request.capture_endpoint_id
+            : ((request.mode == rfl::audio::EngineMode::MirrorLoopback) ? default_id : L"");
+
+    if (!vol_watch_id.empty()) {
+        volume_watcher_.start(vol_watch_id, [this](float vol, bool muted) {
             master_volume_.store(vol, std::memory_order_relaxed);
+            master_muted_.store(muted, std::memory_order_release);
             os_master_muted_.store(muted, std::memory_order_release);
             apply_master_gain();
         });
@@ -332,8 +338,18 @@ void MultiOutputEngine::handle_device_change(const DeviceChangeEvent& ev) {
             }
         }
     } else if (ev.kind == DeviceChangeKind::DefaultChanged && ev.default_role == eMultimedia) {
-        std::lock_guard<std::mutex> lock(meta_mutex_);
-        active_default_endpoint_id_ = ev.endpoint_id;
+        {
+            std::lock_guard<std::mutex> lock(meta_mutex_);
+            active_default_endpoint_id_ = ev.endpoint_id;
+        }
+        if (mode_.load(std::memory_order_acquire) == rfl::audio::EngineMode::MirrorLoopback && !ev.endpoint_id.empty()) {
+            volume_watcher_.start(ev.endpoint_id, [this](float vol, bool muted) {
+                master_volume_.store(vol, std::memory_order_relaxed);
+                master_muted_.store(muted, std::memory_order_release);
+                os_master_muted_.store(muted, std::memory_order_release);
+                apply_master_gain();
+            });
+        }
     }
 }
 

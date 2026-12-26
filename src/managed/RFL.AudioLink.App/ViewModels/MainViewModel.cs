@@ -26,7 +26,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Action<ElementTheme> _applyTheme;
     private readonly Action<string> _updateTrayTooltip;
     private readonly Func<uint, uint, string, bool> _applyHotkey;
+    private readonly Action _showOverlayForPrompt;
     private readonly Func<string, string, string, Task<bool>>? _confirmAsync;
+
+    private readonly HashSet<string> _knownBtIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _dismissedBtIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<string> _pendingPromptIds = [];
+    private bool _pendingPromptIsAdd;
+    private bool _initialPromptChecked;
 
     private CancellationTokenSource? _pollCts;
     private readonly CancellationTokenSource _volumeLoopCts = new();
@@ -55,6 +62,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Action<ElementTheme> applyTheme,
         Action<string> updateTrayTooltip,
         Func<uint, uint, string, bool> applyHotkey,
+        Action showOverlayForPrompt,
         Func<string, string, string, Task<bool>>? confirmAsync = null)
     {
         _dispatcher = dispatcher;
@@ -63,6 +71,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _applyTheme = applyTheme;
         _updateTrayTooltip = updateTrayTooltip;
         _applyHotkey = applyHotkey;
+        _showOverlayForPrompt = showOverlayForPrompt;
         _confirmAsync = confirmAsync;
         _media = new MediaControlService(dispatcher, ApplyMediaSnapshot);
 
@@ -137,7 +146,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial int SelectedModeIndex { get; set; } // 0 = MirrorLoopback, 1 = TestTone, 2 = VirtualEndpoint
+    public partial int SelectedModeIndex { get; set; } // 0 = MirrorLoopback, 1 = VirtualEndpoint
 
     [ObservableProperty]
     public partial string VirtualEndpointId { get; set; } = string.Empty;
@@ -164,6 +173,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial bool StartWithWindows { get; set; }
 
     [ObservableProperty]
+    public partial bool AutoPromptDevices { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool HasSmartPrompt { get; set; }
+
+    [ObservableProperty]
+    public partial string SmartPromptTitle { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string SmartPromptMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string SmartPromptActionLabel { get; set; } = "Connect & Play";
+
+    [ObservableProperty]
     public partial string DiagnosticStatus { get; set; } = string.Empty;
 
     // Custom Global Hotkey properties
@@ -177,10 +201,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial bool HotkeyShift { get; set; }
 
     [ObservableProperty]
-    public partial string HotkeyKeyName { get; set; } = "R";
+    public partial string HotkeyKeyName { get; set; } = "A";
 
     [ObservableProperty]
-    public partial string HotkeyLabel { get; set; } = "Alt+R";
+    public partial string HotkeyLabel { get; set; } = "Alt+A";
 
     [ObservableProperty]
     public partial string HotkeyStatusMessage { get; set; } = string.Empty;
@@ -234,6 +258,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
     public Visibility BannerVisibility => string.IsNullOrWhiteSpace(BannerMessage) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ErrorVisibility => string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility SmartPromptVisibility => HasSmartPrompt ? Visibility.Visible : Visibility.Collapsed;
     public Visibility DriverActionVisibility => string.IsNullOrWhiteSpace(DriverActionMessage) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility HotkeyStatusVisibility => string.IsNullOrWhiteSpace(HotkeyStatusMessage) ? Visibility.Collapsed : Visibility.Visible;
     public bool CanClickInstallDriver => !IsDriverBusy && !string.IsNullOrEmpty(DriverManagerService.ResolvePackageDirectory());
@@ -308,12 +333,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _loadingSettings = true;
         try
         {
-            SelectedModeIndex = _settings.EngineMode switch
-            {
-                "TestTone" => 1,
-                "IndependentSplit" => 2,
-                _ => 0
-            };
+            SelectedModeIndex = _settings.EngineMode == "IndependentSplit" ? 1 : 0;
             SelectedThemeIndex = _settings.ThemeMode switch
             {
                 "Light" => 1,
@@ -325,12 +345,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ShowHandsFreeEndpoints = _settings.ShowHandsFreeEndpoints;
             MinimizeToTray = _settings.MinimizeToTray;
             StartWithWindows = _settings.StartWithWindows;
+            AutoPromptDevices = _settings.AutoPromptDevices;
 
             uint mods = _settings.HotkeyModifiers == 0 ? TrayIconService.ModAlt : _settings.HotkeyModifiers;
             HotkeyAlt = (mods & TrayIconService.ModAlt) != 0;
             HotkeyCtrl = (mods & TrayIconService.ModControl) != 0;
             HotkeyShift = (mods & TrayIconService.ModShift) != 0;
-            HotkeyKeyName = string.IsNullOrWhiteSpace(_settings.HotkeyKey) ? "R" : _settings.HotkeyKey.Trim().ToUpperInvariant();
+            HotkeyKeyName = string.IsNullOrWhiteSpace(_settings.HotkeyKey) ? "A" : _settings.HotkeyKey.Trim().ToUpperInvariant();
             HotkeyLabel = TrayIconService.FormatHotkeyLabel(mods, HotkeyKeyName);
             OnPropertyChanged(nameof(HotkeyBadgeText));
             ApplyCurrentTheme();
@@ -360,9 +381,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 var virt = all.FirstOrDefault(d => string.Equals(d.Id, VirtualEndpointId, StringComparison.OrdinalIgnoreCase));
                 if (virt is { IsDefaultMultimedia: true } or { IsDefaultConsole: true })
                 {
-                    SelectedModeIndex = 2;
+                    SelectedModeIndex = 1;
                 }
             }
+            EvaluateSmartDevicePrompt(isInitial: true);
             StartPollingLoop();
         }
         catch (Exception ex)
@@ -546,7 +568,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
-        string key = string.IsNullOrWhiteSpace(HotkeyKeyName) ? "R" : HotkeyKeyName.Trim().ToUpperInvariant();
+        string key = string.IsNullOrWhiteSpace(HotkeyKeyName) ? "A" : HotkeyKeyName.Trim().ToUpperInvariant();
         uint vk = TrayIconService.ParseVirtualKey(key);
         string label = TrayIconService.FormatHotkeyLabel(mods, key);
 
@@ -631,7 +653,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NotifyDriverButtons();
         try
         {
-            if (IsRunning && SelectedModeIndex == 2)
+            if (IsRunning && SelectedModeIndex == 1)
             {
                 await ToggleStreamingAsync();
             }
@@ -756,7 +778,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 return false;
             }
-            if (SelectedModeIndex == 2 && virt is not null &&
+            if (SelectedModeIndex == 1 && virt is not null &&
                 string.Equals(d.Id, virt.Id, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
@@ -867,14 +889,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            string mode = SelectedModeIndex switch
-            {
-                1 => "TestTone",
-                2 => "IndependentSplit",
-                _ => "MirrorLoopback"
-            };
+            string mode = SelectedModeIndex == 1 ? "IndependentSplit" : "MirrorLoopback";
             string? captureId = null;
-            if (SelectedModeIndex == 2)
+            if (SelectedModeIndex == 1)
             {
                 if (string.IsNullOrWhiteSpace(VirtualEndpointId))
                 {
@@ -1052,15 +1069,149 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }, token);
     }
 
+    [RelayCommand]
+    private async Task AcceptSmartPromptAsync()
+    {
+        var ids = _pendingPromptIds.ToList();
+        bool isAdd = _pendingPromptIsAdd;
+        HasSmartPrompt = false;
+        _pendingPromptIds.Clear();
+
+        if (!IsConnected || ids.Count == 0)
+        {
+            return;
+        }
+
+        if (isAdd && IsRunning)
+        {
+            foreach (string id in ids)
+            {
+                var vm = Devices.FirstOrDefault(d => string.Equals(d.EndpointId, id, StringComparison.OrdinalIgnoreCase));
+                if (vm is not null && !vm.IsSelected)
+                {
+                    vm.IsSelected = true;
+                }
+            }
+            BannerMessage = "Connected newly detected Bluetooth device(s) to the live stream.";
+            return;
+        }
+
+        // Select all prompted Bluetooth outputs cleanly (prefer Virtual Endpoint when available).
+        foreach (var d in Devices)
+        {
+            if (ids.Contains(d.EndpointId, StringComparer.OrdinalIgnoreCase))
+            {
+                if (!d.IsSelected)
+                {
+                    d.IsSelected = true;
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(VirtualEndpointId) && SelectedModeIndex != 1)
+        {
+            SelectedModeIndex = 1;
+            await RefreshDevicesAsync();
+        }
+        if (!IsRunning)
+        {
+            await ToggleStreamingAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void DismissSmartPrompt()
+    {
+        foreach (string id in _pendingPromptIds)
+        {
+            _dismissedBtIds.Add(id);
+        }
+        _pendingPromptIds.Clear();
+        HasSmartPrompt = false;
+    }
+
+    private void EvaluateSmartDevicePrompt(bool isInitial)
+    {
+        var btDevices = Devices
+            .Where(d => d.IsBluetooth && (ShowHandsFreeEndpoints || !d.TransportDisplay.Contains("Hands-Free", StringComparison.OrdinalIgnoreCase)))
+            .ToList();
+        var currentIds = btDevices.Select(d => d.EndpointId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // Forget disconnected devices so reconnecting them later triggers a fresh prompt cleanly.
+        _dismissedBtIds.RemoveWhere(id => !currentIds.Contains(id));
+        var newlyArrived = btDevices
+            .Where(d => !_knownBtIds.Contains(d.EndpointId) && !_dismissedBtIds.Contains(d.EndpointId))
+            .ToList();
+
+        _knownBtIds.Clear();
+        foreach (string id in currentIds)
+        {
+            _knownBtIds.Add(id);
+        }
+
+        if (!AutoPromptDevices || !IsConnected)
+        {
+            return;
+        }
+
+        if (isInitial)
+        {
+            if (_initialPromptChecked) return;
+            _initialPromptChecked = true;
+            if (!IsRunning && btDevices.Count >= 2)
+            {
+                _pendingPromptIds.Clear();
+                _pendingPromptIds.AddRange(btDevices.Select(d => d.EndpointId));
+                _pendingPromptIsAdd = false;
+                SmartPromptTitle = $"{btDevices.Count} Bluetooth devices ready";
+                SmartPromptMessage = $"Connect & play to {string.Join(" + ", btDevices.Take(3).Select(d => d.FriendlyName))}{(btDevices.Count > 3 ? $" (+{btDevices.Count - 3})" : "")}?";
+                SmartPromptActionLabel = "Connect & Play";
+                HasSmartPrompt = true;
+                _showOverlayForPrompt();
+            }
+            return;
+        }
+
+        if (newlyArrived.Count == 0)
+        {
+            return;
+        }
+
+        var firstNew = newlyArrived[0];
+        if (IsRunning)
+        {
+            // Ask before adding newly connected / reconnected Bluetooth device to live stream.
+            var notSelected = newlyArrived.Where(d => !d.IsSelected).ToList();
+            if (notSelected.Count > 0)
+            {
+                _pendingPromptIds.Clear();
+                _pendingPromptIds.AddRange(notSelected.Select(d => d.EndpointId));
+                _pendingPromptIsAdd = true;
+                SmartPromptTitle = notSelected.Count == 1
+                    ? $"{notSelected[0].FriendlyName} connected"
+                    : $"{notSelected.Count} new Bluetooth devices connected";
+                SmartPromptMessage = "Add to your active multi-Bluetooth audio stream now?";
+                SmartPromptActionLabel = "Add & Play";
+                HasSmartPrompt = true;
+                _showOverlayForPrompt();
+            }
+        }
+        else if (btDevices.Count >= 2)
+        {
+            _pendingPromptIds.Clear();
+            _pendingPromptIds.AddRange(btDevices.Select(d => d.EndpointId));
+            _pendingPromptIsAdd = false;
+            SmartPromptTitle = $"{firstNew.FriendlyName} connected";
+            SmartPromptMessage = $"{btDevices.Count} Bluetooth devices are ready — connect and play together?";
+            SmartPromptActionLabel = "Connect & Play";
+            HasSmartPrompt = true;
+            _showOverlayForPrompt();
+        }
+    }
+
     private void PersistSettings()
     {
         if (_loadingSettings) return;
-        _settings.EngineMode = SelectedModeIndex switch
-        {
-            1 => "TestTone",
-            2 => "IndependentSplit",
-            _ => "MirrorLoopback"
-        };
+        _settings.EngineMode = SelectedModeIndex == 1 ? "IndependentSplit" : "MirrorLoopback";
         _settings.ThemeMode = SelectedThemeIndex switch
         {
             1 => "Light",
@@ -1072,6 +1223,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _settings.ShowHandsFreeEndpoints = ShowHandsFreeEndpoints;
         _settings.MinimizeToTray = MinimizeToTray;
         _settings.StartWithWindows = StartWithWindows;
+        _settings.AutoPromptDevices = AutoPromptDevices;
         try
         {
             _settingsRepo.SaveSettings(_settings);
@@ -1140,7 +1292,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(MasterVolumeHint));
         if (!_loadingSettings)
         {
-            if (value == 2)
+            if (value == 1)
             {
                 BannerMessage = string.IsNullOrWhiteSpace(VirtualEndpointId)
                     ? "Virtual Endpoint mode: RFL AudioLink Virtual Speaker driver is not installed yet. Open Settings → Virtual Audio Driver to install it, or switch to Mirror System Audio."
@@ -1184,6 +1336,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    partial void OnAutoPromptDevicesChanged(bool value) => PersistSettings();
+    partial void OnHasSmartPromptChanged(bool value) => OnPropertyChanged(nameof(SmartPromptVisibility));
     partial void OnShowHandsFreeEndpointsChanged(bool value)
     {
         PersistSettings();
@@ -1232,9 +1386,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 try
                 {
-                    await Task.Delay(IsRunning ? 250 : 1200, token).ConfigureAwait(false);
+                    await Task.Delay(IsRunning ? 250 : 1000, token).ConfigureAwait(false);
                     var status = await _host.Client.GetStatusAsync(token).ConfigureAwait(false);
-                    bool shouldRefreshDevices = (tick % (IsRunning ? 12 : 3) == 0);
+                    bool shouldRefreshDevices = (tick % (IsRunning ? 8 : 2) == 0);
                     List<AudioDeviceDto>? refreshed = null;
                     if (shouldRefreshDevices)
                     {
@@ -1308,12 +1462,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         if (status.IsRunning)
         {
-            string source = status.Mode switch
-            {
-                "TestTone" => "Test Chime (-24 dBFS)",
-                "IndependentSplit" => !string.IsNullOrWhiteSpace(VirtualEndpointName) ? $"Virtual: {VirtualEndpointName}" : "Virtual Endpoint",
-                _ => status.CaptureKind
-            };
+            string source = status.Mode == "IndependentSplit"
+                ? (!string.IsNullOrWhiteSpace(VirtualEndpointName) ? $"Virtual: {VirtualEndpointName}" : "Virtual Endpoint")
+                : status.CaptureKind;
             CaptureInfoLine = $"{source}  •  {status.EngineSampleRate / 1000.0:0.#} kHz  •  Frames {status.CaptureFrames:N0}";
             int streaming = status.Outputs.Count(o => o.State == "Running");
             int direct = status.Outputs.Count(o => o.State == "SkippedDefaultMirror");
@@ -1370,6 +1521,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 Devices.Add(vm);
             }
         }
+        EvaluateSmartDevicePrompt(isInitial: false);
     }
 
     public async Task ShutdownAsync()

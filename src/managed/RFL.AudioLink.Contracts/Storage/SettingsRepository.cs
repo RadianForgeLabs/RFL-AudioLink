@@ -95,6 +95,9 @@ public sealed class SettingsRepository
                 case "StartWithWindows":
                     if (bool.TryParse(value, out bool startup)) settings.StartWithWindows = startup;
                     break;
+                case "AutoPromptDevices":
+                    if (bool.TryParse(value, out bool autoPrompt)) settings.AutoPromptDevices = autoPrompt;
+                    break;
                 case "HotkeyModifiers":
                     if (uint.TryParse(value, out uint mods) && mods != 0) settings.HotkeyModifiers = mods;
                     break;
@@ -117,8 +120,9 @@ public sealed class SettingsRepository
         SetKey(conn, tx, "MinimizeToTray", settings.MinimizeToTray.ToString());
         SetKey(conn, tx, "ShowHandsFreeEndpoints", settings.ShowHandsFreeEndpoints.ToString());
         SetKey(conn, tx, "StartWithWindows", settings.StartWithWindows.ToString());
+        SetKey(conn, tx, "AutoPromptDevices", settings.AutoPromptDevices.ToString());
         SetKey(conn, tx, "HotkeyModifiers", (settings.HotkeyModifiers == 0 ? 0x0001u : settings.HotkeyModifiers).ToString());
-        SetKey(conn, tx, "HotkeyKey", string.IsNullOrWhiteSpace(settings.HotkeyKey) ? "R" : settings.HotkeyKey.Trim().ToUpperInvariant());
+        SetKey(conn, tx, "HotkeyKey", string.IsNullOrWhiteSpace(settings.HotkeyKey) ? "A" : settings.HotkeyKey.Trim().ToUpperInvariant());
         tx.Commit();
     }
 

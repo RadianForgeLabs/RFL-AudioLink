@@ -42,13 +42,14 @@ public sealed class TrayIconService : IDisposable
     public const uint ModControl = 0x0002;
     public const uint ModShift = 0x0004;
     private const uint ModNoRepeat = 0x4000;
-    private const uint VkR = 0x52;
+    private const uint VkA = 0x41;
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
     private readonly nint _ownerHwnd;
     private readonly Action _onToggleOverlay;
     private readonly Action _onOpenFullApp;
+    private readonly Action _onShowFromDesktopLaunch;
     private readonly Action _onToggleMute;
     private readonly Action _onExit;
     private readonly Func<string> _statusTextProvider;
@@ -62,7 +63,7 @@ public sealed class TrayIconService : IDisposable
     private bool _ownsIcon;
     private bool _added;
     private bool _hotkeyRegistered;
-    private string _hotkeyLabel = "Alt+R";
+    private string _hotkeyLabel = "Alt+A";
     private bool _disposed;
 
     public TrayIconService(
@@ -71,17 +72,19 @@ public sealed class TrayIconService : IDisposable
         Func<bool> isMutedProvider,
         Action onToggleOverlay,
         Action onOpenFullApp,
+        Action onShowFromDesktopLaunch,
         Action onToggleMute,
         Action onExit,
         uint initialModifiers = ModAlt,
-        uint initialVk = VkR,
-        string initialLabel = "Alt+R")
+        uint initialVk = VkA,
+        string initialLabel = "Alt+A")
     {
         _ownerHwnd = ownerHwnd;
         _statusTextProvider = statusTextProvider;
         _isMutedProvider = isMutedProvider;
         _onToggleOverlay = onToggleOverlay;
         _onOpenFullApp = onOpenFullApp;
+        _onShowFromDesktopLaunch = onShowFromDesktopLaunch;
         _onToggleMute = onToggleMute;
         _onExit = onExit;
         _wndProc = WindowProc;
@@ -102,7 +105,7 @@ public sealed class TrayIconService : IDisposable
 
         _prevWndProc = SetWindowLongPtrW(_ownerHwnd, -4, Marshal.GetFunctionPointerForDelegate(_wndProc));
 
-        _hotkeyLabel = string.IsNullOrWhiteSpace(initialLabel) ? "Alt+R" : initialLabel;
+        _hotkeyLabel = string.IsNullOrWhiteSpace(initialLabel) ? "Alt+A" : initialLabel;
         AddTrayIcon($"RFL AudioLink — {_hotkeyLabel} for overlay");
         _hotkeyRegistered = RegisterHotKey(_ownerHwnd, HotkeyId, initialModifiers | ModNoRepeat, initialVk);
     }
@@ -133,7 +136,7 @@ public sealed class TrayIconService : IDisposable
         if ((modifiers & ModControl) != 0) parts.Add("Ctrl");
         if ((modifiers & ModAlt) != 0) parts.Add("Alt");
         if ((modifiers & ModShift) != 0) parts.Add("Shift");
-        parts.Add(string.IsNullOrWhiteSpace(keyName) ? "R" : keyName.Trim().ToUpperInvariant());
+        parts.Add(string.IsNullOrWhiteSpace(keyName) ? "A" : keyName.Trim().ToUpperInvariant());
         return string.Join("+", parts);
     }
 
@@ -142,7 +145,7 @@ public sealed class TrayIconService : IDisposable
 
     public static uint ParseVirtualKey(string keyName)
     {
-        string k = (keyName ?? "R").Trim().ToUpperInvariant();
+        string k = (keyName ?? "A").Trim().ToUpperInvariant();
         if (k.Length == 1 && k[0] is >= 'A' and <= 'Z')
         {
             return k[0];
@@ -155,7 +158,7 @@ public sealed class TrayIconService : IDisposable
         {
             return (uint)(0x70 + (fn - 1));
         }
-        return VkR;
+        return VkA;
     }
 
     private void AddTrayIcon(string tip)
@@ -193,7 +196,8 @@ public sealed class TrayIconService : IDisposable
 
         if (_wmShowWindow != 0 && msg == _wmShowWindow)
         {
-            _onOpenFullApp();
+            // Desktop icon clicked while already running: play splash screen before revealing full app.
+            _onShowFromDesktopLaunch();
             return 0;
         }
 

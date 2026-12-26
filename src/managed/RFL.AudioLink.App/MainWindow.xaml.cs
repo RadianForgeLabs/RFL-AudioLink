@@ -26,6 +26,7 @@ public sealed partial class MainWindow : Window
     private readonly AppWindow _appWindow;
     private readonly TrayIconService _tray;
     private readonly OverlayWindow _overlay;
+    private SplashWindow? _resumeSplash;
     private bool _exiting;
     private bool _initializingHotkeyCombo;
 
@@ -54,23 +55,26 @@ public sealed partial class MainWindow : Window
             ApplyTheme,
             tip => _tray?.UpdateTooltip(tip),
             ApplyCustomHotkey,
+            () => DispatcherQueue.TryEnqueue(() => _overlay?.ShowOverlay()),
             ConfirmDialogAsync);
 
         _overlay = new OverlayWindow(ViewModel, RestoreFullApp);
 
         uint initMods = initialSettings.HotkeyModifiers == 0 ? TrayIconService.ModAlt : initialSettings.HotkeyModifiers;
-        string initKey = string.IsNullOrWhiteSpace(initialSettings.HotkeyKey) ? "R" : initialSettings.HotkeyKey.Trim().ToUpperInvariant();
+        string initKey = string.IsNullOrWhiteSpace(initialSettings.HotkeyKey) ? "A" : initialSettings.HotkeyKey.Trim().ToUpperInvariant();
         uint initVk = TrayIconService.ParseVirtualKey(initKey);
         string initLabel = TrayIconService.FormatHotkeyLabel(initMods, initKey);
 
         // Hotkey & tray left-click toggle ONLY the compact Overlay popup.
-        // Tray right-click menu offers BOTH "Open Overlay" and "Open Full App".
+        // Tray right-click menu "Open Full App" opens immediately (no splash).
+        // Clicking the desktop shortcut while already running shows the splash screen first.
         _tray = new TrayIconService(
             _hwnd,
             () => ViewModel.GetTrayStatusSummary(),
             () => ViewModel.IsMasterMuted,
             () => DispatcherQueue.TryEnqueue(() => _overlay.ToggleOverlay()),
             RestoreFullApp,
+            () => DispatcherQueue.TryEnqueue(RestoreWithSplash),
             () => DispatcherQueue.TryEnqueue(() => _ = ViewModel.ToggleMasterMuteCommand.ExecuteAsync(null)),
             () => DispatcherQueue.TryEnqueue(() => _ = ExitApplicationAsync()),
             initMods,
@@ -91,7 +95,7 @@ public sealed partial class MainWindow : Window
         HotkeyKeyCombo.SelectedItem = initKey;
         if (HotkeyKeyCombo.SelectedIndex < 0)
         {
-            HotkeyKeyCombo.SelectedItem = "R";
+            HotkeyKeyCombo.SelectedItem = "A";
         }
         _initializingHotkeyCombo = false;
 
@@ -205,6 +209,27 @@ public sealed partial class MainWindow : Window
             RequestedTheme = RootGrid.RequestedTheme
         };
         await dialog.ShowAsync();
+    }
+
+    private void RestoreWithSplash()
+    {
+        if (_resumeSplash is not null)
+        {
+            return;
+        }
+        _overlay.HideOverlay();
+        bool useLightSplash = ViewModel.SelectedThemeIndex switch
+        {
+            1 => true,
+            2 => false,
+            _ => Application.Current.RequestedTheme == ApplicationTheme.Light
+        };
+        _resumeSplash = new SplashWindow(useLightSplash, () =>
+        {
+            _resumeSplash = null;
+            RestoreFullApp();
+        });
+        _resumeSplash.Activate();
     }
 
     private void RestoreFullApp()

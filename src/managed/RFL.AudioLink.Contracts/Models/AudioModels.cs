@@ -213,6 +213,7 @@ public sealed record AppSettings
     public bool MinimizeToTray { get; set; } = true;
     public bool ShowHandsFreeEndpoints { get; set; } = false;
     public bool StartWithWindows { get; set; } = false;
+    public bool AutoPromptDevices { get; set; } = true;
     public uint HotkeyModifiers { get; set; } = 0x0001; // MOD_ALT
-    public string HotkeyKey { get; set; } = "R";
+    public string HotkeyKey { get; set; } = "A";
 }

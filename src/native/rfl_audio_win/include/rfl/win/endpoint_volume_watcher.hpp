@@ -4,15 +4,17 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace rfl::win {
 
 using VolumeChangedCallback = std::function<void(float scalar_volume, bool muted)>;
 
-// Watches and optionally writes the Windows IAudioEndpointVolume master level & mute
-// for a given render endpoint (e.g., Speakers (RFL AudioLink)).
-// Ensures Windows volume slider, taskbar mute, and keyboard volume keys control all
-// routed Bluetooth outputs in real time.
+// Watches and writes the Windows IAudioEndpointVolume master level & mute
+// for a render endpoint (e.g., Speakers (RFL AudioLink) or active default output).
+// Uses a dedicated COM-initialized (MTA) thread with BOTH IAudioEndpointVolumeCallback
+// for instant updates AND a lightweight 40 ms safety poll so Windows Quick Settings,
+// taskbar slider, and keyboard media keys never drop volume or mute changes.
 class EndpointVolumeWatcher {
 public:
     EndpointVolumeWatcher() = default;
@@ -34,9 +36,19 @@ public:
 private:
     class CallbackImpl;
 
-    mutable std::mutex mutex_;
-    void* endpoint_vol_raw_ = nullptr; // IAudioEndpointVolume*
-    CallbackImpl* callback_impl_ = nullptr;
+    void worker_loop(std::wstring endpoint_id, VolumeChangedCallback on_change);
+
+    mutable std::mutex cmd_mutex_;
+    void* stop_event_ = nullptr; // HANDLE
+    void* wake_event_ = nullptr; // HANDLE
+    std::thread worker_;
+
+    bool pending_set_vol_ = false;
+    float pending_vol_value_ = 1.0f;
+    bool pending_set_mute_ = false;
+    bool pending_mute_value_ = false;
+
+    std::atomic<bool> stop_requested_{false};
     std::atomic<bool> active_{false};
     std::atomic<float> volume_{1.0f};
     std::atomic<bool> muted_{false};
