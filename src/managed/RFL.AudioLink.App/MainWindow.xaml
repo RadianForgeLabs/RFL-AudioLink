@@ -4,395 +4,849 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:vm="using:RFL.AudioLink.App.ViewModels"
-    Title="RFL AudioLink">
+    Title="RFL AudioLink — RadianForgeLabs / RFL Studios">
 
     <Window.SystemBackdrop>
         <MicaBackdrop Kind="BaseAlt" />
     </Window.SystemBackdrop>
 
-    <Grid x:Name="RootGrid" Padding="24,20,24,20" RowSpacing="12">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
+    <Grid x:Name="RootGrid">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="244" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <!-- Header & Master Playback Controls -->
-        <Border Grid.Row="0"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+        <!-- Left Sidebar Navigation (RFL Studios shell) -->
+        <Border Grid.Column="0"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Padding="20,14">
-            <StackPanel Spacing="12">
-                <Grid ColumnSpacing="14">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+                BorderThickness="0,0,1,0"
+                Padding="14,18,14,14">
+            <Grid RowSpacing="18">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-                    <Image Grid.Column="0"
-                           Source="ms-appx:///Assets/rfl-audiolink-logo.png"
-                           Width="46" Height="46"
+                <!-- Brand Lockup -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="10" Margin="4,0,4,0">
+                    <Image Source="ms-appx:///Assets/rfl-audiolink-logo.png"
+                           Width="40" Height="40"
                            VerticalAlignment="Center" />
-
-                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <TextBlock Text="RFL AudioLink" Style="{ThemeResource SubtitleTextBlockStyle}" FontWeight="SemiBold" />
-                            <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                <TextBlock Text="RadianForgeLabs" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Border>
-                            <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
-                                <TextBlock Text="{x:Bind ViewModel.OutputSlotSummary, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Border>
-                            <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center"
-                                    ToolTipService.ToolTip="Global hotkey to toggle compact Overlay popup">
-                                <TextBlock Text="{x:Bind ViewModel.HotkeyLabel, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </Border>
-                        </StackPanel>
-                        <TextBlock Text="{x:Bind ViewModel.StatusHeadline, Mode=OneWay}"
-                                   Style="{ThemeResource BodyTextBlockStyle}"
+                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="RFL AudioLink" FontSize="15" FontWeight="SemiBold" />
+                        <TextBlock Text="RadianForgeLabs • RFL Studios"
+                                   FontSize="10"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock Text="{x:Bind ViewModel.CaptureInfoLine, Mode=OneWay}"
-                                   FontSize="12"
-                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
                     </StackPanel>
+                </StackPanel>
 
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                        <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
-                                  Width="205"
-                                  ToolTipService.ToolTip="Audio source mode">
-                            <ComboBoxItem Content="Mirror System Audio" />
-                            <ComboBoxItem Content="Test Chime (-24 dBFS)" />
-                            <ComboBoxItem Content="Virtual Endpoint (Full Sync)" />
-                        </ComboBox>
-
-                        <Button Command="{x:Bind ViewModel.RefreshDevicesCommand}"
-                                ToolTipService.ToolTip="Refresh audio endpoints">
-                            <FontIcon Glyph="&#xE72C;" FontSize="14" />
-                        </Button>
-
-                        <Button Command="{x:Bind ViewModel.AutoSyncCommand}"
-                                ToolTipService.ToolTip="Measure headset latencies via mic and auto-align">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <FontIcon Glyph="&#xE895;" FontSize="13" />
-                                <TextBlock Text="{x:Bind ViewModel.AutoSyncLabel, Mode=OneWay}" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button Style="{ThemeResource AccentButtonStyle}"
-                                Command="{x:Bind ViewModel.ToggleStreamingCommand}"
-                                MinWidth="150">
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <FontIcon Glyph="{x:Bind ViewModel.PrimaryButtonGlyph, Mode=OneWay}" FontSize="13" />
-                                <TextBlock Text="{x:Bind ViewModel.PrimaryButtonText, Mode=OneWay}" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-
-                <!-- Master Volume Row (synced with Windows volume slider in Virtual Endpoint mode) -->
-                <Grid ColumnSpacing="10">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <Button Grid.Column="0"
-                            Command="{x:Bind ViewModel.ToggleMasterMuteCommand}"
-                            Padding="8,5"
-                            ToolTipService.ToolTip="Mute / Unmute all outputs">
-                        <FontIcon Glyph="{x:Bind ViewModel.MasterMuteGlyph, Mode=OneWay}" FontSize="14" />
+                <!-- Nav Items -->
+                <StackPanel Grid.Row="1" Spacing="4">
+                    <Button x:Name="NavDashboardBtn"
+                            Click="OnNavDashboardClick"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,10"
+                            CornerRadius="8"
+                            BorderThickness="0">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle x:Name="NavDashboardPill" Grid.Column="0" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="#3B82F6" />
+                            <FontIcon Grid.Column="1" Glyph="&#xE80F;" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Dashboard" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Grid>
                     </Button>
 
-                    <TextBlock Grid.Column="1" Text="Master Volume" FontSize="12"
-                               VerticalAlignment="Center"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    <Button x:Name="NavSettingsBtn"
+                            Click="OnNavSettingsClick"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,10"
+                            CornerRadius="8"
+                            Background="Transparent"
+                            BorderThickness="0">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle x:Name="NavSettingsPill" Grid.Column="0" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="#3B82F6" Opacity="0" />
+                            <FontIcon Grid.Column="1" Glyph="&#xE713;" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="Settings" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
 
-                    <Slider Grid.Column="2"
-                            Minimum="0" Maximum="100" StepFrequency="1"
-                            Value="{x:Bind ViewModel.MasterVolumePercent, Mode=TwoWay}"
-                            VerticalAlignment="Center" />
+                    <Button x:Name="NavAboutBtn"
+                            Click="OnNavAboutClick"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            Padding="12,10"
+                            CornerRadius="8"
+                            Background="Transparent"
+                            BorderThickness="0">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Rectangle x:Name="NavAboutPill" Grid.Column="0" Width="3" Height="16" RadiusX="1.5" RadiusY="1.5" Fill="#3B82F6" Opacity="0" />
+                            <FontIcon Grid.Column="1" Glyph="&#xE946;" FontSize="15" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="About" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </Grid>
+                    </Button>
+                </StackPanel>
 
-                    <TextBlock Grid.Column="3"
-                               Text="{x:Bind ViewModel.MasterVolumeLabel, Mode=OneWay}"
-                               FontSize="12" Width="40" TextAlignment="Right"
-                               VerticalAlignment="Center"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </Grid>
-            </StackPanel>
-        </Border>
-
-        <!-- Now Playing Media Bar -->
-        <Border Grid.Row="1"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="12"
-                Padding="14,10">
-            <Grid ColumnSpacing="12">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
-
-                <Border Grid.Column="0"
-                        Width="44" Height="44"
-                        CornerRadius="8"
-                        Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                    <Grid>
-                        <FontIcon Glyph="&#xE8D6;" FontSize="18"
-                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                  Visibility="{x:Bind ViewModel.MediaFallbackIconVisibility, Mode=OneWay}" />
-                        <Image Source="{x:Bind ViewModel.MediaThumbnail, Mode=OneWay}"
-                               Stretch="UniformToFill"
-                               Visibility="{x:Bind ViewModel.MediaThumbVisibility, Mode=OneWay}" />
-                    </Grid>
+                <!-- Footer Version Chip -->
+                <Border Grid.Row="2"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="12,9">
+                    <StackPanel Spacing="2">
+                        <TextBlock Text="v1.0.0 • MIT License" FontSize="11" FontWeight="SemiBold" />
+                        <TextBlock Text="{x:Bind ViewModel.HotkeyBadgeText, Mode=OneWay}"
+                                   FontSize="10"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                    </StackPanel>
                 </Border>
-
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="{x:Bind ViewModel.MediaTitle, Mode=OneWay}"
-                                   Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                   TextTrimming="CharacterEllipsis" MaxLines="1" />
-                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
-                                Visibility="{x:Bind ViewModel.MediaSourceVisibility, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind ViewModel.MediaSourceApp, Mode=OneWay}" FontSize="10"
-                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        </Border>
-                    </StackPanel>
-                    <TextBlock Text="{x:Bind ViewModel.MediaArtist, Mode=OneWay}"
-                               FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <Button Command="{x:Bind ViewModel.MediaPreviousCommand}" ToolTipService.ToolTip="Previous track">
-                        <FontIcon Glyph="&#xE892;" FontSize="14" />
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.MediaPlayPauseCommand}" ToolTipService.ToolTip="Play / Pause">
-                        <FontIcon Glyph="{x:Bind ViewModel.MediaPlayPauseGlyph, Mode=OneWay}" FontSize="14" />
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.MediaNextCommand}" ToolTipService.ToolTip="Next track">
-                        <FontIcon Glyph="&#xE893;" FontSize="14" />
-                    </Button>
-                </StackPanel>
             </Grid>
         </Border>
 
-        <!-- Error Banner -->
-        <InfoBar Grid.Row="2"
-                 IsOpen="True"
-                 IsClosable="False"
-                 Severity="Error"
-                 Title="Action needed"
-                 Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
-                 Visibility="{x:Bind ViewModel.ErrorVisibility, Mode=OneWay}" />
+        <!-- Right Main Content Area + Status Bar -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
 
-        <!-- Mirror / Sync Informational Banner -->
-        <InfoBar Grid.Row="3"
-                 IsOpen="True"
-                 IsClosable="False"
-                 Severity="Informational"
-                 Title="Audio routing &amp; sync"
-                 Message="{x:Bind ViewModel.BannerMessage, Mode=OneWay}"
-                 Visibility="{x:Bind ViewModel.BannerVisibility, Mode=OneWay}" />
-
-        <!-- Output Devices Scrollable Area -->
-        <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
-            <StackPanel Spacing="12">
-                <TextBlock Text="Available Output Devices"
-                           Style="{ThemeResource BodyStrongTextBlockStyle}"
-                           Margin="2,0,0,2" />
-
-                <ItemsControl ItemsSource="{x:Bind ViewModel.Devices}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:DeviceItemViewModel">
-                            <Border Margin="0,0,0,10"
-                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="12"
-                                    Padding="18,14">
-                                <StackPanel Spacing="10">
-                                    <!-- Top row: Device identity + metadata badges + toggle -->
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto" />
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <CheckBox Grid.Column="0"
-                                                  IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
-                                                  MinWidth="28"
-                                                  VerticalAlignment="Center" />
-
-                                        <StackPanel Grid.Column="1" Spacing="3">
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="{x:Bind FriendlyName, Mode=OneWay}"
-                                                           Style="{ThemeResource BodyStrongTextBlockStyle}"
-                                                           VerticalAlignment="Center" />
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                                        CornerRadius="5" Padding="6,1"
-                                                        Visibility="{x:Bind DefaultBadgeVisibility, Mode=OneWay}">
-                                                    <TextBlock Text="Default" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                </Border>
-                                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                                        CornerRadius="5" Padding="6,1"
-                                                        Visibility="{x:Bind BatteryVisibility, Mode=OneWay}">
-                                                    <StackPanel Orientation="Horizontal" Spacing="4">
-                                                        <FontIcon Glyph="&#xE83F;" FontSize="11" />
-                                                        <TextBlock Text="{x:Bind BatteryLabel, Mode=OneWay}" FontSize="11" />
-                                                    </StackPanel>
-                                                </Border>
-                                                <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                                        CornerRadius="5" Padding="6,1">
-                                                    <TextBlock Text="{x:Bind StateBadgeLabel, Mode=OneWay}" FontSize="11" />
-                                                </Border>
-                                            </StackPanel>
-                                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                                <TextBlock Text="{x:Bind TransportDisplay, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="•" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                                <TextBlock Text="{x:Bind FormatDisplay, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="{x:Bind BluetoothAddress, Mode=OneWay}"
-                                                           FontSize="11"
-                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                                           Visibility="{x:Bind AddressVisibility, Mode=OneWay}" />
-                                            </StackPanel>
-                                        </StackPanel>
-
-                                        <ToggleButton Grid.Column="2"
-                                                      IsChecked="{x:Bind IsMuted, Mode=TwoWay}"
-                                                      ToolTipService.ToolTip="Mute/unmute this output"
-                                                      VerticalAlignment="Center">
-                                            <FontIcon Glyph="{x:Bind MuteGlyph, Mode=OneWay}" FontSize="15" />
-                                        </ToggleButton>
-                                    </Grid>
-
-                                    <!-- Volume & Delay sliders -->
-                                    <Grid ColumnSpacing="18">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="*" />
-                                        </Grid.ColumnDefinitions>
-
-                                        <StackPanel Grid.Column="0" Spacing="2">
-                                            <Grid>
-                                                <TextBlock Text="Volume" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="{x:Bind VolumeLabel, Mode=OneWay}" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                            </Grid>
-                                            <Slider Minimum="0" Maximum="150" StepFrequency="1" Value="{x:Bind VolumePercent, Mode=TwoWay}" />
-                                        </StackPanel>
-
-                                        <StackPanel Grid.Column="1" Spacing="2">
-                                            <Grid>
-                                                <TextBlock Text="Delay Compensation" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
-                                                    <TextBlock Text="{x:Bind DelayLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
-                                                    <Button Content="Reset"
-                                                            Command="{x:Bind ResetDelayCommand}"
-                                                            FontSize="10"
-                                                            Padding="6,1"
-                                                            ToolTipService.ToolTip="Reset delay compensation to 0 ms" />
-                                                </StackPanel>
-                                            </Grid>
-                                            <Slider Minimum="0" Maximum="500" StepFrequency="5" Value="{x:Bind DelayMs, Mode=TwoWay}" />
-                                        </StackPanel>
-                                    </Grid>
-
-                                    <!-- Live Peak Meter & Sync Telemetry -->
-                                    <StackPanel Spacing="4" Visibility="{x:Bind TelemetryVisibility, Mode=OneWay}">
-                                        <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind PeakPercent, Mode=OneWay}" Height="4" />
-                                        <TextBlock Text="{x:Bind TelemetryLine, Mode=OneWay}"
-                                                   FontSize="11"
-                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                                    </StackPanel>
-
-                                    <TextBlock Text="{x:Bind LastError, Mode=OneWay}"
-                                               FontSize="12"
-                                               Foreground="{StaticResource RflErrorBrush}"
-                                               TextWrapping="Wrap"
-                                               Visibility="{x:Bind ErrorVisibility, Mode=OneWay}" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </ScrollViewer>
-
-        <!-- Settings & Synchronization Bar -->
-        <Expander Grid.Row="5"
-                  Header="Synchronization &amp; App Settings"
-                  HorizontalAlignment="Stretch"
-                  HorizontalContentAlignment="Stretch"
-                  IsExpanded="False">
-            <Grid ColumnSpacing="24" RowSpacing="12" Padding="4,8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
+            <!-- PAGE 1: DASHBOARD -->
+            <Grid x:Name="DashboardPage" Grid.Row="0" Padding="24,20,24,14" RowSpacing="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
-                    <Grid>
-                        <TextBlock Text="Target Buffer Latency" FontSize="12" />
-                        <TextBlock Text="{x:Bind ViewModel.TargetBufferLabel, Mode=OneWay}" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <!-- Header & Master Playback Controls -->
+                <Border Grid.Row="0"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="20,14">
+                    <StackPanel Spacing="12">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="3" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Audio Routing Dashboard" Style="{ThemeResource SubtitleTextBlockStyle}" FontWeight="SemiBold" />
+                                    <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.OutputSlotSummary, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Border>
+                                </StackPanel>
+                                <TextBlock Text="{x:Bind ViewModel.StatusHeadline, Mode=OneWay}"
+                                           Style="{ThemeResource BodyTextBlockStyle}"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind ViewModel.CaptureInfoLine, Mode=OneWay}"
+                                           FontSize="12"
+                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
+                                          Width="200"
+                                          ToolTipService.ToolTip="Audio source mode">
+                                    <ComboBoxItem Content="Mirror System Audio" />
+                                    <ComboBoxItem Content="Test Chime (-24 dBFS)" />
+                                    <ComboBoxItem Content="Virtual Endpoint (Full Sync)" />
+                                </ComboBox>
+
+                                <Button Command="{x:Bind ViewModel.RefreshDevicesCommand}"
+                                        ToolTipService.ToolTip="Refresh audio endpoints">
+                                    <FontIcon Glyph="&#xE72C;" FontSize="14" />
+                                </Button>
+
+                                <Button Style="{ThemeResource AccentButtonStyle}"
+                                        Command="{x:Bind ViewModel.ToggleStreamingCommand}"
+                                        MinWidth="148">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="{x:Bind ViewModel.PrimaryButtonGlyph, Mode=OneWay}" FontSize="13" />
+                                        <TextBlock Text="{x:Bind ViewModel.PrimaryButtonText, Mode=OneWay}" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                        </Grid>
+
+                        <!-- Windows System Output Switcher Row -->
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <FontIcon Glyph="&#xE7F5;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="Windows Default Output:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Text="{x:Bind ViewModel.CurrentDefaultOutputName, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <Button Grid.Column="1"
+                                    Command="{x:Bind ViewModel.SwitchOutputFlyoutCommand}"
+                                    ToolTipService.ToolTip="Open Windows 11 Sound output switcher (Win+Ctrl+V)">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE8AB;" FontSize="12" />
+                                    <TextBlock Text="Switch Output (Win+Ctrl+V)" FontSize="12" />
+                                </StackPanel>
+                            </Button>
+
+                            <Button Grid.Column="2"
+                                    Command="{x:Bind ViewModel.OpenSoundSettingsCommand}"
+                                    ToolTipService.ToolTip="Open Windows Sound Settings">
+                                <FontIcon Glyph="&#xE713;" FontSize="12" />
+                            </Button>
+                        </Grid>
+
+                        <!-- Master Volume Row -->
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <Button Grid.Column="0"
+                                    Command="{x:Bind ViewModel.ToggleMasterMuteCommand}"
+                                    Padding="8,5"
+                                    ToolTipService.ToolTip="Mute / Unmute all outputs">
+                                <FontIcon Glyph="{x:Bind ViewModel.MasterMuteGlyph, Mode=OneWay}" FontSize="14" />
+                            </Button>
+
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="0" MinWidth="128">
+                                <TextBlock Text="Master Volume" FontSize="12" FontWeight="SemiBold" />
+                                <TextBlock Text="{x:Bind ViewModel.MasterVolumeHint, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                            </StackPanel>
+
+                            <Slider Grid.Column="2"
+                                    Minimum="0" Maximum="100" StepFrequency="1"
+                                    Value="{x:Bind ViewModel.MasterVolumePercent, Mode=TwoWay}"
+                                    VerticalAlignment="Center" />
+
+                            <TextBlock Grid.Column="3"
+                                       Text="{x:Bind ViewModel.MasterVolumeLabel, Mode=OneWay}"
+                                       FontSize="12" Width="40" TextAlignment="Right"
+                                       VerticalAlignment="Center"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- Now Playing Media Bar -->
+                <Border Grid.Row="1"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        Padding="14,10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0"
+                                Width="42" Height="42"
+                                CornerRadius="8"
+                                Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                            <Grid>
+                                <FontIcon Glyph="&#xE8D6;" FontSize="17"
+                                          Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                          Visibility="{x:Bind ViewModel.MediaFallbackIconVisibility, Mode=OneWay}" />
+                                <Image Source="{x:Bind ViewModel.MediaThumbnail, Mode=OneWay}"
+                                       Stretch="UniformToFill"
+                                       Visibility="{x:Bind ViewModel.MediaThumbVisibility, Mode=OneWay}" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock Text="{x:Bind ViewModel.MediaTitle, Mode=OneWay}"
+                                           Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                           TextTrimming="CharacterEllipsis" MaxLines="1" />
+                                <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                        CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
+                                        Visibility="{x:Bind ViewModel.MediaSourceVisibility, Mode=OneWay}">
+                                    <TextBlock Text="{x:Bind ViewModel.MediaSourceApp, Mode=OneWay}" FontSize="10"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.MediaArtist, Mode=OneWay}"
+                                       FontSize="12" TextTrimming="CharacterEllipsis" MaxLines="1"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <Button Command="{x:Bind ViewModel.MediaPreviousCommand}" ToolTipService.ToolTip="Previous track">
+                                <FontIcon Glyph="&#xE892;" FontSize="14" />
+                            </Button>
+                            <Button Command="{x:Bind ViewModel.MediaPlayPauseCommand}" ToolTipService.ToolTip="Play / Pause">
+                                <FontIcon Glyph="{x:Bind ViewModel.MediaPlayPauseGlyph, Mode=OneWay}" FontSize="14" />
+                            </Button>
+                            <Button Command="{x:Bind ViewModel.MediaNextCommand}" ToolTipService.ToolTip="Next track">
+                                <FontIcon Glyph="&#xE893;" FontSize="14" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
-                    <Slider Minimum="20" Maximum="200" StepFrequency="5" Value="{x:Bind ViewModel.TargetBufferMs, Mode=TwoWay}" />
-                </StackPanel>
+                </Border>
 
-                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
-                    <TextBlock Text="Appearance Theme" FontSize="12" />
-                    <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedThemeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
-                        <ComboBoxItem Content="System Default" />
-                        <ComboBoxItem Content="Light" />
-                        <ComboBoxItem Content="Dark" />
-                    </ComboBox>
-                </StackPanel>
+                <!-- Error Banner -->
+                <InfoBar Grid.Row="2"
+                         IsOpen="True"
+                         IsClosable="False"
+                         Severity="Error"
+                         Title="Action needed"
+                         Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                         Visibility="{x:Bind ViewModel.ErrorVisibility, Mode=OneWay}" />
 
-                <StackPanel Grid.Row="0" Grid.Column="2" Spacing="4">
-                    <ToggleSwitch Header="Drift Compensation" IsOn="{x:Bind ViewModel.EnableDriftCompensation, Mode=TwoWay}" />
-                </StackPanel>
+                <!-- Informational Banner -->
+                <InfoBar Grid.Row="3"
+                         IsOpen="True"
+                         IsClosable="False"
+                         Severity="Informational"
+                         Title="Audio routing"
+                         Message="{x:Bind ViewModel.BannerMessage, Mode=OneWay}"
+                         Visibility="{x:Bind ViewModel.BannerVisibility, Mode=OneWay}" />
 
-                <CheckBox Grid.Row="1" Grid.Column="0"
-                          Content="Show Hands-Free (HFP) endpoints"
-                          IsChecked="{x:Bind ViewModel.ShowHandsFreeEndpoints, Mode=TwoWay}" />
+                <!-- Output Devices Scrollable Area -->
+                <ScrollViewer Grid.Row="4" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="Available Output Devices"
+                                   Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                   Margin="2,0,0,2" />
 
-                <CheckBox Grid.Row="1" Grid.Column="1"
-                          Content="Minimize to system tray on close"
-                          IsChecked="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
+                        <ItemsControl ItemsSource="{x:Bind ViewModel.Devices}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate x:DataType="vm:DeviceItemViewModel">
+                                    <Border Margin="0,0,0,10"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="12"
+                                            Padding="18,14">
+                                        <StackPanel Spacing="10">
+                                            <Grid ColumnSpacing="12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Row="1" Grid.Column="2" Spacing="1" VerticalAlignment="Center">
-                    <TextBlock Text="Settings DB: local SQLite" FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
-                    <TextBlock Text="{x:Bind ViewModel.DiagnosticStatus, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                </StackPanel>
+                                                <CheckBox Grid.Column="0"
+                                                          IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                                                          MinWidth="28"
+                                                          VerticalAlignment="Center" />
 
-                <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
-                    <CheckBox Content="Start with Windows (current user)"
-                              IsChecked="{x:Bind ViewModel.StartWithWindows, Mode=TwoWay}"
-                              VerticalAlignment="Center"
-                              Margin="0,0,16,0" />
-                    <Button Content="Open Sound Settings"
-                            Command="{x:Bind ViewModel.OpenSoundSettingsCommand}" />
-                    <Button Content="Export Diagnostics"
-                            Command="{x:Bind ViewModel.ExportDiagnosticsCommand}" />
-                </StackPanel>
+                                                <StackPanel Grid.Column="1" Spacing="3">
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{x:Bind FriendlyName, Mode=OneWay}"
+                                                                   Style="{ThemeResource BodyStrongTextBlockStyle}"
+                                                                   VerticalAlignment="Center" />
+                                                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                                CornerRadius="5" Padding="6,1"
+                                                                Visibility="{x:Bind DefaultBadgeVisibility, Mode=OneWay}">
+                                                            <TextBlock Text="Default" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                        </Border>
+                                                        <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                                                                CornerRadius="5" Padding="6,1"
+                                                                Visibility="{x:Bind BatteryVisibility, Mode=OneWay}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                <FontIcon Glyph="&#xE83F;" FontSize="11" />
+                                                                <TextBlock Text="{x:Bind BatteryLabel, Mode=OneWay}" FontSize="11" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}"
+                                                                CornerRadius="5" Padding="6,1">
+                                                            <TextBlock Text="{x:Bind StateBadgeLabel, Mode=OneWay}" FontSize="11" />
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                                        <TextBlock Text="{x:Bind TransportDisplay, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock Text="•" FontSize="12" Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                                        <TextBlock Text="{x:Bind FormatDisplay, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock Text="{x:Bind BluetoothAddress, Mode=OneWay}"
+                                                                   FontSize="11"
+                                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                                                                   Visibility="{x:Bind AddressVisibility, Mode=OneWay}" />
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <ToggleButton Grid.Column="2"
+                                                              IsChecked="{x:Bind IsMuted, Mode=TwoWay}"
+                                                              ToolTipService.ToolTip="Mute/unmute this output"
+                                                              VerticalAlignment="Center">
+                                                    <FontIcon Glyph="{x:Bind MuteGlyph, Mode=OneWay}" FontSize="15" />
+                                                </ToggleButton>
+                                            </Grid>
+
+                                            <Grid ColumnSpacing="18">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Spacing="2">
+                                                    <Grid>
+                                                        <TextBlock Text="Volume" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                        <TextBlock Text="{x:Bind VolumeLabel, Mode=OneWay}" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                    </Grid>
+                                                    <Slider Minimum="0" Maximum="150" StepFrequency="1" Value="{x:Bind VolumePercent, Mode=TwoWay}" />
+                                                </StackPanel>
+
+                                                <StackPanel Grid.Column="1" Spacing="2">
+                                                    <Grid>
+                                                        <TextBlock Text="Delay Compensation" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                                            <TextBlock Text="{x:Bind DelayLabel, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
+                                                            <Button Content="Reset"
+                                                                    Command="{x:Bind ResetDelayCommand}"
+                                                                    FontSize="10"
+                                                                    Padding="6,1"
+                                                                    ToolTipService.ToolTip="Reset delay compensation to 0 ms" />
+                                                        </StackPanel>
+                                                    </Grid>
+                                                    <Slider Minimum="0" Maximum="500" StepFrequency="5" Value="{x:Bind DelayMs, Mode=TwoWay}" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <StackPanel Spacing="4" Visibility="{x:Bind TelemetryVisibility, Mode=OneWay}">
+                                                <ProgressBar Minimum="0" Maximum="100" Value="{x:Bind PeakPercent, Mode=OneWay}" Height="4" />
+                                                <TextBlock Text="{x:Bind TelemetryLine, Mode=OneWay}"
+                                                           FontSize="11"
+                                                           Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+                                            </StackPanel>
+
+                                            <TextBlock Text="{x:Bind LastError, Mode=OneWay}"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource RflErrorBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Visibility="{x:Bind ErrorVisibility, Mode=OneWay}" />
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
-        </Expander>
+
+            <!-- PAGE 2: SETTINGS -->
+            <ScrollViewer x:Name="SettingsPage" Grid.Row="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Padding="28,22,28,24" Spacing="14" MaxWidth="920" HorizontalAlignment="Stretch">
+                    <TextBlock Text="Settings" Style="{ThemeResource TitleTextBlockStyle}" FontWeight="SemiBold" />
+
+                    <!-- Audio & Synchronization -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="20,16">
+                        <StackPanel Spacing="14">
+                            <TextBlock Text="Audio Engine &amp; Synchronization" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <Grid ColumnSpacing="24" RowSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="Default Routing Mode" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="Mirror System Audio" />
+                                        <ComboBoxItem Content="Test Chime (-24 dBFS)" />
+                                        <ComboBoxItem Content="Virtual Endpoint (Full Sync)" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <StackPanel Grid.Row="0" Grid.Column="1" Spacing="4">
+                                    <Grid>
+                                        <TextBlock Text="Target Buffer Latency" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        <TextBlock Text="{x:Bind ViewModel.TargetBufferLabel, Mode=OneWay}" FontSize="12" HorizontalAlignment="Right" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+                                    <Slider Minimum="20" Maximum="200" StepFrequency="5" Value="{x:Bind ViewModel.TargetBufferMs, Mode=TwoWay}" />
+                                </StackPanel>
+
+                                <ToggleSwitch Grid.Row="1" Grid.Column="0"
+                                              Header="Clock Drift Compensation (PI resampling)"
+                                              IsOn="{x:Bind ViewModel.EnableDriftCompensation, Mode=TwoWay}" />
+
+                                <CheckBox Grid.Row="1" Grid.Column="1"
+                                          Content="Show Bluetooth Hands-Free (HFP) endpoints"
+                                          IsChecked="{x:Bind ViewModel.ShowHandsFreeEndpoints, Mode=TwoWay}"
+                                          VerticalAlignment="Center" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Overlay & Custom Global Hotkey -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="20,16">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Overlay &amp; Custom Global Hotkey" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Choose the keyboard shortcut that opens or hides the compact overlay popup from anywhere in Windows."
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                                <CheckBox Content="Ctrl" IsChecked="{x:Bind ViewModel.HotkeyCtrl, Mode=TwoWay}" MinWidth="64" />
+                                <CheckBox Content="Alt" IsChecked="{x:Bind ViewModel.HotkeyAlt, Mode=TwoWay}" MinWidth="64" />
+                                <CheckBox Content="Shift" IsChecked="{x:Bind ViewModel.HotkeyShift, Mode=TwoWay}" MinWidth="68" />
+
+                                <ComboBox x:Name="HotkeyKeyCombo"
+                                          Width="96"
+                                          SelectionChanged="OnHotkeyKeySelectionChanged"
+                                          ToolTipService.ToolTip="Hotkey key" />
+
+                                <Button Style="{ThemeResource AccentButtonStyle}"
+                                        Content="Apply Hotkey"
+                                        Command="{x:Bind ViewModel.ApplyHotkeyCommand}" />
+                            </StackPanel>
+
+                            <TextBlock Text="{x:Bind ViewModel.HotkeyStatusMessage, Mode=OneWay}"
+                                       FontSize="12"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.HotkeyStatusVisibility, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Appearance & Startup -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="20,16">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="Appearance &amp; Windows Startup" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <Grid ColumnSpacing="24">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0" Spacing="4">
+                                    <TextBlock Text="Theme" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <ComboBox SelectedIndex="{x:Bind ViewModel.SelectedThemeIndex, Mode=TwoWay}" HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="System Default" />
+                                        <ComboBoxItem Content="Light" />
+                                        <ComboBoxItem Content="Dark" />
+                                    </ComboBox>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+                                    <CheckBox Content="Start with Windows (minimized to system tray)"
+                                              IsChecked="{x:Bind ViewModel.StartWithWindows, Mode=TwoWay}" />
+                                    <CheckBox Content="Minimize to system tray on close"
+                                              IsChecked="{x:Bind ViewModel.MinimizeToTray, Mode=TwoWay}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Virtual Audio Driver Installer -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="20,16">
+                        <StackPanel Spacing="12">
+                            <StackPanel Spacing="2">
+                                <TextBlock Text="Virtual Audio Driver (Speakers — RFL AudioLink)" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Required for full symmetric system-wide routing and manual delay across all connected Bluetooth devices."
+                                           FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            </StackPanel>
+
+                            <Grid RowSpacing="6" ColumnSpacing="16">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Driver Status:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="{x:Bind ViewModel.DriverStatusSummary, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Package Signature:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.DriverSignatureSummary, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Windows Test Mode:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.DriverTestModeLabel, Mode=OneWay}" FontSize="12" />
+                            </Grid>
+
+                            <InfoBar IsOpen="True" IsClosable="False" Severity="Warning"
+                                     Title="Driver Signing Note (Standard Non-Test-Mode Windows)"
+                                     Message="Windows 11 enforces Kernel Mode Code Signing. A self-signed dev driver cannot load on standard non-Test-Mode Windows (Secure Boot ON). Production distribution without Test Mode requires submitting RflAudioLinkVad.inf/.sys/.cat to Microsoft Partner Center with an EV Code Signing certificate for Attestation/WHQL signing." />
+
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Style="{ThemeResource AccentButtonStyle}"
+                                        Content="Install Driver"
+                                        IsEnabled="{x:Bind ViewModel.CanClickInstallDriver, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.InstallDriverCommand}" />
+                                <Button Content="Uninstall Driver"
+                                        IsEnabled="{x:Bind ViewModel.CanClickUninstallDriver, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.UninstallDriverCommand}" />
+                                <Button Content="Enable Test Mode (Dev)"
+                                        IsEnabled="{x:Bind ViewModel.CanClickEnableTestMode, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.EnableTestModeCommand}" />
+                                <Button Content="Disable Test Mode"
+                                        IsEnabled="{x:Bind ViewModel.CanClickDisableTestMode, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.DisableTestModeCommand}" />
+                                <Button Content="Refresh"
+                                        Command="{x:Bind ViewModel.RefreshDriverStatusCommand}" />
+                                <Button Content="Open Folder"
+                                        Command="{x:Bind ViewModel.OpenDriverFolderCommand}" />
+                            </StackPanel>
+
+                            <TextBlock Text="{x:Bind ViewModel.DriverActionMessage, Mode=OneWay}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind ViewModel.DriverActionVisibility, Mode=OneWay}" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- System Audio & Diagnostics -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="20,16">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="System Output &amp; Diagnostics" Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button Content="Switch Output (Win+Ctrl+V)" Command="{x:Bind ViewModel.SwitchOutputFlyoutCommand}" />
+                                <Button Content="Open Sound Settings" Command="{x:Bind ViewModel.OpenSoundSettingsCommand}" />
+                                <Button Content="Export Diagnostics" Command="{x:Bind ViewModel.ExportDiagnosticsCommand}" />
+                            </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.DiagnosticStatus, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
+                                <Run Text="Settings DB: " /><Run Text="{x:Bind ViewModel.DatabasePath}" />
+                            </TextBlock>
+                            <TextBlock FontSize="11" Foreground="{ThemeResource TextFillColorTertiaryBrush}" TextWrapping="Wrap">
+                                <Run Text="IPC Pipe: " /><Run Text="{x:Bind ViewModel.PipeName}" />
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- PAGE 3: ABOUT & LICENSE (RFL Studios showcase layout) -->
+            <ScrollViewer x:Name="AboutPage" Grid.Row="0" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                <StackPanel Padding="28,22,28,24" Spacing="16" MaxWidth="920" HorizontalAlignment="Stretch">
+                    <TextBlock Text="About RFL AudioLink" Style="{ThemeResource TitleTextBlockStyle}" FontWeight="SemiBold" />
+
+                    <!-- Side-by-side Brand Lockup Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="18,16">
+                        <StackPanel Spacing="14">
+                            <Grid ColumnSpacing="14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <!-- RFL / RADIAN FORGE LABS Tile -->
+                                <Border Grid.Column="0" Background="#FFFFFF" CornerRadius="10" Padding="24,14" Height="112">
+                                    <Viewbox Stretch="Uniform" MaxHeight="82">
+                                        <Canvas Width="1000" Height="505">
+                                            <Path Data="M 201 30 H 907 Q 949 30 936.9 70.2 L 853.1 349.8 Q 841 390 799 390 H 93 Q 51 390 63.1 349.8 L 146.9 70.2 Q 159 30 201 30 Z"
+                                                  StrokeThickness="20" StrokeLineJoin="Round">
+                                                <Path.Stroke>
+                                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                        <GradientStop Color="#0052D4" Offset="0" />
+                                                        <GradientStop Color="#8E2DE2" Offset="0.5" />
+                                                        <GradientStop Color="#E50914" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Path.Stroke>
+                                            </Path>
+                                            <Path Data="M 226 88 H 386 C 442 88, 456 128, 444 176 C 433 218, 405 241, 358 244 L 404 338 H 334 L 288 245 H 254 L 223 338 H 161 L 212 186 H 360 C 380 186, 388 175, 391 163 C 394 150, 387 139, 367 139 H 209 Z M 497 88 H 707 L 665 139 H 545 L 529 187 H 644 L 614 238 H 512 L 478 338 H 414 Z M 719 88 H 784 L 717 288 H 826 L 832 338 H 636 Z">
+                                                <Path.Fill>
+                                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                        <GradientStop Color="#0052D4" Offset="0" />
+                                                        <GradientStop Color="#8E2DE2" Offset="0.5" />
+                                                        <GradientStop Color="#E50914" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </Path.Fill>
+                                            </Path>
+                                            <Line X1="52" Y1="455" X2="162" Y2="455" Stroke="#0052D4" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                            <TextBlock Canvas.Left="170" Canvas.Top="430" Width="660" Text="RADIAN FORGE LABS"
+                                                       TextAlignment="Center" FontSize="38" FontWeight="Bold" CharacterSpacing="260">
+                                                <TextBlock.Foreground>
+                                                    <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                                                        <GradientStop Color="#0052D4" Offset="0" />
+                                                        <GradientStop Color="#8E2DE2" Offset="0.5" />
+                                                        <GradientStop Color="#E50914" Offset="1" />
+                                                    </LinearGradientBrush>
+                                                </TextBlock.Foreground>
+                                            </TextBlock>
+                                            <Line X1="838" Y1="455" X2="948" Y2="455" Stroke="#E50914" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+
+                                <!-- RFL STUDIOS Tile -->
+                                <Border Grid.Column="1" Background="#FFFFFF" CornerRadius="10" Padding="24,14" Height="112">
+                                    <Viewbox Stretch="Uniform" MaxHeight="82">
+                                        <Canvas Width="1000" Height="505">
+                                            <Path Data="M 201 30 H 907 Q 949 30 936.9 70.2 L 853.1 349.8 Q 841 390 799 390 H 93 Q 51 390 63.1 349.8 L 146.9 70.2 Q 159 30 201 30 Z"
+                                                  Stroke="#0044CC" StrokeThickness="20" StrokeLineJoin="Round" />
+                                            <Path Data="M 226 88 H 386 C 442 88, 456 128, 444 176 C 433 218, 405 241, 358 244 L 404 338 H 334 L 288 245 H 254 L 223 338 H 161 L 212 186 H 360 C 380 186, 388 175, 391 163 C 394 150, 387 139, 367 139 H 209 Z M 497 88 H 707 L 665 139 H 545 L 529 187 H 644 L 614 238 H 512 L 478 338 H 414 Z M 719 88 H 784 L 717 288 H 826 L 832 338 H 636 Z"
+                                                  Fill="#0044CC" />
+                                            <Line X1="120" Y1="455" X2="290" Y2="455" Stroke="#0044CC" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                            <TextBlock Canvas.Left="300" Canvas.Top="428" Width="400" Text="STUDIOS"
+                                                       TextAlignment="Center" FontSize="40" FontWeight="Bold" CharacterSpacing="350" Foreground="#0044CC" />
+                                            <Line X1="710" Y1="455" X2="880" Y2="455" Stroke="#0044CC" StrokeThickness="10" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Border>
+                            </Grid>
+
+                            <StackPanel Spacing="2" HorizontalAlignment="Center">
+                                <TextBlock Text="RFL STUDIOS PRESENTS"
+                                           HorizontalAlignment="Center"
+                                           FontSize="11" FontWeight="Bold"
+                                           CharacterSpacing="100"
+                                           Foreground="#3B82F6" />
+                                <TextBlock Text="RFL AudioLink — Multi-Bluetooth Audio Routing Suite for Windows 11"
+                                           HorizontalAlignment="Center"
+                                           FontSize="13" FontWeight="SemiBold" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- App Info & License Card -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="24,20">
+                        <Grid ColumnSpacing="20">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Image Grid.Column="0"
+                                   Source="ms-appx:///Assets/rfl-audiolink-logo.png"
+                                   Width="82" Height="82"
+                                   VerticalAlignment="Top" />
+
+                            <StackPanel Grid.Column="1" Spacing="8">
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="RFL AudioLink" FontSize="22" FontWeight="Bold" />
+                                    <TextBlock Text="RFL Studios · RadianForgeLabs" FontSize="13" FontWeight="SemiBold" Foreground="#3B82F6" />
+                                    <TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                                        <Run Text="Version " /><Run Text="{x:Bind ViewModel.VersionString}" />
+                                        <Run Text=" · C++20 WASAPI + WinUI 3 · MIT License" />
+                                    </TextBlock>
+                                    <TextBlock Text="Copyright (c) 2026 RadianForgeLabs / RFL Studios"
+                                               FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                </StackPanel>
+
+                                <TextBlock Text="RFL AudioLink routes Windows 11 system audio simultaneously to multiple Bluetooth headphones, earbuds, and speakers with independent volume, mute, manual delay compensation, clock drift control, and an optional WaveRT virtual speaker endpoint (Speakers — RFL AudioLink). Supports two or more simultaneous outputs (3+ tested on compatible hardware, up to 8 pipelines architected)."
+                                           FontSize="13"
+                                           TextWrapping="Wrap"
+                                           LineHeight="20"
+                                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,6,0,0">
+                                    <Button Style="{ThemeResource AccentButtonStyle}"
+                                            Content="View MIT License"
+                                            Click="OnViewLicenseClick" />
+                                    <Button Content="Third-Party Licenses"
+                                            Click="OnViewThirdPartyLicensesClick" />
+                                    <Button Content="GitHub Repository"
+                                            Command="{x:Bind ViewModel.OpenGitHubCommand}" />
+                                    <Button Content="Report an Issue"
+                                            Command="{x:Bind ViewModel.ReportIssueCommand}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <!-- Application Details & System Specifications -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="12" Padding="22,18">
+                        <StackPanel Spacing="12">
+                            <TextBlock Text="Application Details &amp; System Specifications" Style="{ThemeResource BodyStrongTextBlockStyle}" FontSize="15" />
+
+                            <Grid RowSpacing="8" ColumnSpacing="20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="220" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Organization &amp; Division:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="RadianForgeLabs — RFL Studios" FontSize="12" FontWeight="SemiBold" />
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Runtime &amp; Platform:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.RuntimePlatformLine}" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="License:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="2" Grid.Column="1" Text="MIT License" FontSize="12" FontWeight="SemiBold" />
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Virtual Audio Endpoint:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.DriverStatusSummary, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" />
+
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Overlay Hotkey:" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.HotkeyLabel, Mode=OneWay}" FontSize="12" FontWeight="SemiBold" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Bottom Status Bar -->
+            <Border Grid.Row="1"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="0,1,0,0"
+                    Background="{ThemeResource LayerFillColorDefaultBrush}"
+                    Padding="20,6">
+                <Grid>
+                    <TextBlock Text="{x:Bind ViewModel.StatusHeadline, Mode=OneWay}"
+                               FontSize="11"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="RadianForgeLabs • RFL Studios • MIT License"
+                               FontSize="11"
+                               HorizontalAlignment="Right"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </Window>

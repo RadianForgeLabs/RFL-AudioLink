@@ -38,7 +38,9 @@ public sealed class TrayIconService : IDisposable
     private const uint CmdExit = 1004;
 
     private const int HotkeyId = 0x5246; // 'RF'
-    private const uint ModAlt = 0x0001;
+    public const uint ModAlt = 0x0001;
+    public const uint ModControl = 0x0002;
+    public const uint ModShift = 0x0004;
     private const uint ModNoRepeat = 0x4000;
     private const uint VkR = 0x52;
 
@@ -60,6 +62,7 @@ public sealed class TrayIconService : IDisposable
     private bool _ownsIcon;
     private bool _added;
     private bool _hotkeyRegistered;
+    private string _hotkeyLabel = "Alt+R";
     private bool _disposed;
 
     public TrayIconService(
@@ -69,7 +72,10 @@ public sealed class TrayIconService : IDisposable
         Action onToggleOverlay,
         Action onOpenFullApp,
         Action onToggleMute,
-        Action onExit)
+        Action onExit,
+        uint initialModifiers = ModAlt,
+        uint initialVk = VkR,
+        string initialLabel = "Alt+R")
     {
         _ownerHwnd = ownerHwnd;
         _statusTextProvider = statusTextProvider;
@@ -96,11 +102,61 @@ public sealed class TrayIconService : IDisposable
 
         _prevWndProc = SetWindowLongPtrW(_ownerHwnd, -4, Marshal.GetFunctionPointerForDelegate(_wndProc));
 
-        AddTrayIcon("RFL AudioLink — Alt+R for overlay");
-        _hotkeyRegistered = RegisterHotKey(_ownerHwnd, HotkeyId, ModAlt | ModNoRepeat, VkR);
+        _hotkeyLabel = string.IsNullOrWhiteSpace(initialLabel) ? "Alt+R" : initialLabel;
+        AddTrayIcon($"RFL AudioLink — {_hotkeyLabel} for overlay");
+        _hotkeyRegistered = RegisterHotKey(_ownerHwnd, HotkeyId, initialModifiers | ModNoRepeat, initialVk);
     }
 
     public bool IsHotkeyRegistered => _hotkeyRegistered;
+    public string HotkeyDisplayLabel => _hotkeyLabel;
+
+    public bool UpdateHotkey(uint modifiers, uint vk, string label)
+    {
+        if (_disposed || _ownerHwnd == 0)
+        {
+            return false;
+        }
+        if (_hotkeyRegistered)
+        {
+            UnregisterHotKey(_ownerHwnd, HotkeyId);
+            _hotkeyRegistered = false;
+        }
+        _hotkeyLabel = string.IsNullOrWhiteSpace(label) ? FormatHotkeyLabel(modifiers, vk) : label;
+        _hotkeyRegistered = modifiers != 0 && vk != 0 && RegisterHotKey(_ownerHwnd, HotkeyId, modifiers | ModNoRepeat, vk);
+        UpdateTooltip(_statusTextProvider());
+        return _hotkeyRegistered;
+    }
+
+    public static string FormatHotkeyLabel(uint modifiers, string keyName)
+    {
+        var parts = new List<string>(4);
+        if ((modifiers & ModControl) != 0) parts.Add("Ctrl");
+        if ((modifiers & ModAlt) != 0) parts.Add("Alt");
+        if ((modifiers & ModShift) != 0) parts.Add("Shift");
+        parts.Add(string.IsNullOrWhiteSpace(keyName) ? "R" : keyName.Trim().ToUpperInvariant());
+        return string.Join("+", parts);
+    }
+
+    public static string FormatHotkeyLabel(uint modifiers, uint vk)
+        => FormatHotkeyLabel(modifiers, vk is >= 0x41 and <= 0x5A ? ((char)vk).ToString() : $"0x{vk:X}");
+
+    public static uint ParseVirtualKey(string keyName)
+    {
+        string k = (keyName ?? "R").Trim().ToUpperInvariant();
+        if (k.Length == 1 && k[0] is >= 'A' and <= 'Z')
+        {
+            return k[0];
+        }
+        if (k.Length == 1 && k[0] is >= '0' and <= '9')
+        {
+            return k[0];
+        }
+        if (k.StartsWith('F') && int.TryParse(k[1..], out int fn) && fn is >= 1 and <= 12)
+        {
+            return (uint)(0x70 + (fn - 1));
+        }
+        return VkR;
+    }
 
     private void AddTrayIcon(string tip)
     {
@@ -111,7 +167,7 @@ public sealed class TrayIconService : IDisposable
     public void UpdateTooltip(string tooltip)
     {
         if (!_added || _disposed) return;
-        string full = tooltip.Contains("Alt+R", StringComparison.Ordinal) ? tooltip : $"{tooltip} (Alt+R)";
+        string full = tooltip.Contains(_hotkeyLabel, StringComparison.Ordinal) ? tooltip : $"{tooltip} ({_hotkeyLabel})";
         var data = CreateNotifyData(full.Length > 120 ? full[..120] : full);
         Shell_NotifyIconW(NimModify, ref data);
     }
@@ -173,7 +229,7 @@ public sealed class TrayIconService : IDisposable
         {
             AppendMenuW(menu, MfString | MfGrayed, 0, _statusTextProvider());
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
-            AppendMenuW(menu, MfString, CmdOpenOverlay, _hotkeyRegistered ? "Open Overlay  (Alt+R)" : "Open Overlay");
+            AppendMenuW(menu, MfString, CmdOpenOverlay, _hotkeyRegistered ? $"Open Overlay  ({_hotkeyLabel})" : "Open Overlay");
             AppendMenuW(menu, MfString, CmdOpenFullApp, "Open Full App");
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
             bool muted = _isMutedProvider();

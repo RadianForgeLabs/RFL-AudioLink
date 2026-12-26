@@ -1,7 +1,7 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
-    [string]$Version = "0.1.0",
+    [string]$Version = "1.0.0",
     [switch]$SkipBuild
 )
 
@@ -31,17 +31,34 @@ try {
     Copy-Item (Join-Path $NativeBin "rfl_audio_host.exe") -Destination $StagingDir -Force
     Copy-Item (Join-Path $NativeBin "rfl_audio_engine.dll") -Destination $StagingDir -Force
     Copy-Item (Join-Path $NativeBin "rfl_audiolink_cli.exe") -Destination $StagingDir -Force
+    Copy-Item (Join-Path $RepoRoot "LICENSE") -Destination $StagingDir -Force
+
+    $ScriptsStage = Join-Path $StagingDir "scripts"
+    New-Item -ItemType Directory -Path $ScriptsStage -Force | Out-Null
+    Copy-Item (Join-Path $RepoRoot "scripts\driver-action.ps1") -Destination $ScriptsStage -Force
+    Copy-Item (Join-Path $RepoRoot "scripts\install-driver-dev.ps1") -Destination $ScriptsStage -Force
+    Copy-Item (Join-Path $RepoRoot "scripts\uninstall-driver-dev.ps1") -Destination $ScriptsStage -Force
+
+    $DriverPkg = Join-Path $RepoRoot "build\driver\$Configuration\x64\package"
+    if (Test-Path (Join-Path $DriverPkg "RflAudioLinkVad.inf")) {
+        $DriverStage = Join-Path $StagingDir "driver"
+        New-Item -ItemType Directory -Path $DriverStage -Force | Out-Null
+        Copy-Item "$DriverPkg\*" -Destination $DriverStage -Force
+    }
 
     @"
 RFL AudioLink v$Version (Windows 11 x64)
-RadianForgeLabs
+RadianForgeLabs / RFL Studios
 
 Quick Start:
 1. Pair and connect 2 to 4 Bluetooth headphones/speakers in Windows Settings.
 2. Launch RFL.AudioLink.App.exe (no administrator rights required).
-3. Select your desired outputs and click "Start Multi-Audio":
-   - "Test Chime (-24 dBFS)": sends a gentle chime to all selected devices so you can verify connectivity and tune Delay Compensation.
-   - "Mirror System Audio": routes system audio to secondary Bluetooth outputs (your Windows default device plays directly via OS to avoid echo).
+   - Press your overlay hotkey (default Alt+R) or click the tray icon for the compact Overlay.
+   - Right-click the tray icon to choose "Open Overlay" or "Open Full App".
+3. Choose a routing mode:
+   - "Virtual Endpoint (Full Sync)": open Settings -> Virtual Audio Driver to install Speakers (RFL AudioLink), then click "Switch Output (Win+Ctrl+V)" and pick Speakers (RFL AudioLink).
+   - "Mirror System Audio": routes system audio to secondary Bluetooth outputs (your Windows default plays directly via OS).
+   - "Test Chime (-24 dBFS)": sends a gentle chime to all selected devices to verify connectivity and manual delay.
 4. Optional diagnostics CLI:
    rfl_audiolink_cli.exe list
    rfl_audiolink_cli.exe play-tone --bt-only --seconds 15 --db -28 --report report.md

@@ -4,10 +4,12 @@
 
 ## Status
 
-Active development — Phase 1 through Phase 7 progressive delivery.
+Active release **v1.0.0** (MIT License) — RadianForgeLabs / RFL Studios.
 
 - Target OS: Windows 11 x64 (Build 22000+, verified on Build 26300)
-- Architecture: Modular C++20 WASAPI engine (`rfl_audio_core`, `rfl_audio_win`, `rfl_audio_engine.dll`, `rfl_audio_host.exe`, `rfl_audiolink_cli.exe`) + C# WinUI 3 Fluent desktop app (`RFL.AudioLink.App`) + SQLite settings & Named Pipe IPC (`RFL.AudioLink.Contracts`).
+- Verified: **3 simultaneous Bluetooth devices** working via `Speakers (RFL AudioLink)` virtual endpoint mode (4th slot ready, architected up to 8 outputs).
+- Features: **RFL → RFL Studios** animated splash screen, Dashboard / Settings / About sidebar shell, compact Overlay with custom global hotkey (default `Alt+R`), routing mode selector & per-device delay sliders in Overlay, `GSMTC` Now Playing media controls, coalesced volume control + OS volume sync, `Switch Output (Win+Ctrl+V)` button, Windows startup option, and explicit UAC in-app virtual driver installer (supports WHQL/Attestation-signed packages or dev Test Signing mode — never bypasses KMCS).
+- Architecture: Modular C++20 WASAPI engine (`rfl_audio_core`, `rfl_audio_win`, `rfl_audio_engine.dll`, `rfl_audio_host.exe`, `rfl_audiolink_cli.exe`) + C# WinUI 3 Fluent desktop app (`RFL.AudioLink.App`) + SQLite settings & Named Pipe IPC (`RFL.AudioLink.Contracts`) + optional WaveRT virtual speaker driver (`RflAudioLinkVad.sys`).
 
 ## Repository Layout
 
@@ -40,6 +42,9 @@ RFL-AudioLink/
 ```powershell
 # Build native engine + managed solution + run unit tests
 .\scripts\build.ps1 -Configuration Release -RunTests
+
+# Package portable ZIP and Inno Setup 7 per-user installer (v1.0.0)
+.\scripts\package.ps1 -Configuration Release -Version 1.0.0
 ```
 
 ## Diagnostic CLI Usage

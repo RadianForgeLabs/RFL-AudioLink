@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(RFL-AudioLink
-    VERSION 0.1.0
+    VERSION 1.0.0
     DESCRIPTION "RadianForgeLabs Multi-Bluetooth Audio Engine and Windows Application"
     LANGUAGES CXX C
 )

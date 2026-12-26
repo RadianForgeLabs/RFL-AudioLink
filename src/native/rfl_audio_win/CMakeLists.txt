@@ -3,7 +3,6 @@ cmake_minimum_required(VERSION 3.24)
 add_library(rfl_audio_win STATIC
     src/device_enumerator.cpp
     src/endpoint_volume_watcher.cpp
-    src/acoustic_calibrator.cpp
     src/wasapi_capture.cpp
     src/output_pipeline.cpp
     src/multi_output_engine.cpp

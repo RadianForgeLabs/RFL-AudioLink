@@ -16,7 +16,7 @@
             CornerRadius="12"
             Padding="16,14"
             KeyDown="OnRootKeyDown">
-        <Grid RowSpacing="12">
+        <Grid RowSpacing="10">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -59,7 +59,7 @@
                     </Button>
                     <Button Click="OnHideClick"
                             Padding="7,5"
-                            ToolTipService.ToolTip="Hide Overlay (Esc / Alt+R)">
+                            ToolTipService.ToolTip="Hide Overlay (Esc)">
                         <FontIcon Glyph="&#xE711;" FontSize="12" />
                     </Button>
                 </StackPanel>
@@ -80,11 +80,11 @@
                     </Grid.ColumnDefinitions>
 
                     <Border Grid.Column="0"
-                            Width="40" Height="40"
+                            Width="38" Height="38"
                             CornerRadius="8"
                             Background="{ThemeResource SubtleFillColorSecondaryBrush}">
                         <Grid>
-                            <FontIcon Glyph="&#xE8D6;" FontSize="16"
+                            <FontIcon Glyph="&#xE8D6;" FontSize="15"
                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                       Visibility="{x:Bind ViewModel.MediaFallbackIconVisibility, Mode=OneWay}" />
                             <Image Source="{x:Bind ViewModel.MediaThumbnail, Mode=OneWay}"
@@ -122,7 +122,7 @@
                 </Grid>
             </Border>
 
-            <!-- Master Volume + Start/Stop + Auto Sync -->
+            <!-- Master Volume + Routing Mode Selector + Start/Stop -->
             <Border Grid.Row="2"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -162,29 +162,30 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <Button Grid.Column="0"
+                        <ComboBox Grid.Column="0"
+                                  SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
+                                  HorizontalAlignment="Stretch"
+                                  FontSize="12"
+                                  ToolTipService.ToolTip="Audio routing mode">
+                            <ComboBoxItem Content="Mirror System Audio" />
+                            <ComboBoxItem Content="Test Chime (-24 dBFS)" />
+                            <ComboBoxItem Content="Virtual Endpoint" />
+                        </ComboBox>
+
+                        <Button Grid.Column="1"
                                 Style="{ThemeResource AccentButtonStyle}"
                                 Command="{x:Bind ViewModel.ToggleStreamingCommand}"
-                                HorizontalAlignment="Stretch">
+                                MinWidth="136">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon Glyph="{x:Bind ViewModel.PrimaryButtonGlyph, Mode=OneWay}" FontSize="12" />
                                 <TextBlock Text="{x:Bind ViewModel.PrimaryButtonText, Mode=OneWay}" FontSize="12" />
-                            </StackPanel>
-                        </Button>
-
-                        <Button Grid.Column="1"
-                                Command="{x:Bind ViewModel.AutoSyncCommand}"
-                                ToolTipService.ToolTip="Measure headset latencies via mic and auto-align">
-                            <StackPanel Orientation="Horizontal" Spacing="5">
-                                <FontIcon Glyph="&#xE895;" FontSize="12" />
-                                <TextBlock Text="{x:Bind ViewModel.AutoSyncLabel, Mode=OneWay}" FontSize="12" />
                             </StackPanel>
                         </Button>
                     </Grid>
                 </StackPanel>
             </Border>
 
-            <!-- Compact Output Device Rows -->
+            <!-- Compact Output Device Rows with Volume & Delay Controls -->
             <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto">
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Devices}">
                     <ItemsControl.ItemTemplate>
@@ -200,7 +201,6 @@
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
 
@@ -221,16 +221,9 @@
                                                 Visibility="{x:Bind BatteryVisibility, Mode=OneWay}">
                                             <TextBlock Text="{x:Bind BatteryLabel, Mode=OneWay}" FontSize="10" />
                                         </Border>
-
-                                        <Border Grid.Column="3"
-                                                Background="{ThemeResource SubtleFillColorTertiaryBrush}"
-                                                CornerRadius="4" Padding="5,1"
-                                                VerticalAlignment="Center">
-                                            <TextBlock Text="{x:Bind DelayLabel, Mode=OneWay}" FontSize="10"
-                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </Border>
                                     </Grid>
 
+                                    <!-- Volume Slider -->
                                     <Grid ColumnSpacing="6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto" />
@@ -241,7 +234,8 @@
                                         <ToggleButton Grid.Column="0"
                                                       IsChecked="{x:Bind IsMuted, Mode=TwoWay}"
                                                       Padding="5,3"
-                                                      VerticalAlignment="Center">
+                                                      VerticalAlignment="Center"
+                                                      ToolTipService.ToolTip="Mute/unmute device">
                                             <FontIcon Glyph="{x:Bind MuteGlyph, Mode=OneWay}" FontSize="12" />
                                         </ToggleButton>
 
@@ -252,9 +246,44 @@
 
                                         <TextBlock Grid.Column="2"
                                                    Text="{x:Bind VolumeLabel, Mode=OneWay}"
-                                                   FontSize="11" Width="34" TextAlignment="Right"
+                                                   FontSize="11" Width="36" TextAlignment="Right"
                                                    VerticalAlignment="Center"
                                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    </Grid>
+
+                                    <!-- Delay Slider + Reset -->
+                                    <Grid ColumnSpacing="6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0"
+                                                   Text="Delay"
+                                                   FontSize="10"
+                                                   Width="30"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorTertiaryBrush}" />
+
+                                        <Slider Grid.Column="1"
+                                                Minimum="0" Maximum="500" StepFrequency="5"
+                                                Value="{x:Bind DelayMs, Mode=TwoWay}"
+                                                VerticalAlignment="Center" />
+
+                                        <TextBlock Grid.Column="2"
+                                                   Text="{x:Bind DelayLabel, Mode=OneWay}"
+                                                   FontSize="10" Width="40" TextAlignment="Right"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+
+                                        <Button Grid.Column="3"
+                                                Content="0"
+                                                Command="{x:Bind ResetDelayCommand}"
+                                                FontSize="10"
+                                                Padding="5,1"
+                                                ToolTipService.ToolTip="Reset delay to 0 ms" />
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -263,7 +292,7 @@
                 </ItemsControl>
             </ScrollViewer>
 
-            <!-- Compact Status / Error Footer -->
+            <!-- Compact Error Footer -->
             <TextBlock Grid.Row="4"
                        Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
                        FontSize="11"

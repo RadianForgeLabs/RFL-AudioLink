@@ -2,8 +2,13 @@ using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using RFL.AudioLink.App.Services;
 using RFL.AudioLink.App.ViewModels;
+using RFL.AudioLink.Contracts.Models;
+using RFL.AudioLink.Contracts.Storage;
+using Windows.UI;
 using WinRT.Interop;
 
 namespace RFL.AudioLink.App;
@@ -22,17 +27,18 @@ public sealed partial class MainWindow : Window
     private readonly TrayIconService _tray;
     private readonly OverlayWindow _overlay;
     private bool _exiting;
+    private bool _initializingHotkeyCombo;
 
     public MainViewModel ViewModel { get; }
 
-    public MainWindow(bool startMinimized = false)
+    public MainWindow(SettingsRepository settingsRepo, AppSettings initialSettings, bool startMinimized = false)
     {
         InitializeComponent();
 
         _hwnd = WindowNative.GetWindowHandle(this);
-        WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
+        Microsoft.UI.WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         _appWindow = AppWindow.GetFromWindowId(windowId);
-        _appWindow.Resize(new Windows.Graphics.SizeInt32(1020, 780));
+        _appWindow.Resize(new Windows.Graphics.SizeInt32(1180, 780));
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "rfl-audiolink.ico");
         if (File.Exists(iconPath))
         {
@@ -43,13 +49,22 @@ public sealed partial class MainWindow : Window
 
         ViewModel = new MainViewModel(
             DispatcherQueue,
+            settingsRepo,
+            initialSettings,
             ApplyTheme,
-            tip => _tray?.UpdateTooltip(tip));
+            tip => _tray?.UpdateTooltip(tip),
+            ApplyCustomHotkey,
+            ConfirmDialogAsync);
 
         _overlay = new OverlayWindow(ViewModel, RestoreFullApp);
 
-        // Hotkey Alt+R & tray left-click toggle ONLY the compact Overlay popup.
-        // Tray right-click menu offers BOTH "Open Overlay (Alt+R)" and "Open Full App".
+        uint initMods = initialSettings.HotkeyModifiers == 0 ? TrayIconService.ModAlt : initialSettings.HotkeyModifiers;
+        string initKey = string.IsNullOrWhiteSpace(initialSettings.HotkeyKey) ? "R" : initialSettings.HotkeyKey.Trim().ToUpperInvariant();
+        uint initVk = TrayIconService.ParseVirtualKey(initKey);
+        string initLabel = TrayIconService.FormatHotkeyLabel(initMods, initKey);
+
+        // Hotkey & tray left-click toggle ONLY the compact Overlay popup.
+        // Tray right-click menu offers BOTH "Open Overlay" and "Open Full App".
         _tray = new TrayIconService(
             _hwnd,
             () => ViewModel.GetTrayStatusSummary(),
@@ -57,11 +72,30 @@ public sealed partial class MainWindow : Window
             () => DispatcherQueue.TryEnqueue(() => _overlay.ToggleOverlay()),
             RestoreFullApp,
             () => DispatcherQueue.TryEnqueue(() => _ = ViewModel.ToggleMasterMuteCommand.ExecuteAsync(null)),
-            () => DispatcherQueue.TryEnqueue(() => _ = ExitApplicationAsync()));
+            () => DispatcherQueue.TryEnqueue(() => _ = ExitApplicationAsync()),
+            initMods,
+            initVk,
+            initLabel);
 
-        ViewModel.HotkeyLabel = _tray.IsHotkeyRegistered
-            ? "Alt+R (Overlay)"
-            : "Alt+R in use";
+        if (!_tray.IsHotkeyRegistered)
+        {
+            ViewModel.HotkeyStatusMessage = $"Warning: {initLabel} is already in use by another app. Pick a different hotkey in Settings.";
+        }
+
+        // Populate key picker ComboBox cleanly (avoids TwoWay SelectedItem object-cast issues).
+        _initializingHotkeyCombo = true;
+        foreach (string k in ViewModel.AvailableHotkeyKeys)
+        {
+            HotkeyKeyCombo.Items.Add(k);
+        }
+        HotkeyKeyCombo.SelectedItem = initKey;
+        if (HotkeyKeyCombo.SelectedIndex < 0)
+        {
+            HotkeyKeyCombo.SelectedItem = "R";
+        }
+        _initializingHotkeyCombo = false;
+
+        SetActivePage(0);
 
         if (startMinimized)
         {
@@ -71,10 +105,106 @@ public sealed partial class MainWindow : Window
         _ = ViewModel.InitializeAsync();
     }
 
+    private bool ApplyCustomHotkey(uint modifiers, uint vk, string label)
+        => _tray.UpdateHotkey(modifiers, vk, label);
+
     private void ApplyTheme(ElementTheme theme)
     {
         RootGrid.RequestedTheme = theme;
         _overlay?.ApplyTheme(theme);
+    }
+
+    private void SetActivePage(int index)
+    {
+        DashboardPage.Visibility = index == 0 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsPage.Visibility = index == 1 ? Visibility.Visible : Visibility.Collapsed;
+        AboutPage.Visibility = index == 2 ? Visibility.Visible : Visibility.Collapsed;
+
+        NavDashboardPill.Opacity = index == 0 ? 1.0 : 0.0;
+        NavSettingsPill.Opacity = index == 1 ? 1.0 : 0.0;
+        NavAboutPill.Opacity = index == 2 ? 1.0 : 0.0;
+
+        var activeBg = new SolidColorBrush(Color.FromArgb(32, 59, 130, 246));
+        var transparent = new SolidColorBrush(Colors.Transparent);
+
+        NavDashboardBtn.Background = index == 0 ? activeBg : transparent;
+        NavSettingsBtn.Background = index == 1 ? activeBg : transparent;
+        NavAboutBtn.Background = index == 2 ? activeBg : transparent;
+    }
+
+    private void OnNavDashboardClick(object sender, RoutedEventArgs e) => SetActivePage(0);
+    private void OnNavSettingsClick(object sender, RoutedEventArgs e)
+    {
+        SetActivePage(1);
+        _ = ViewModel.RefreshDriverStatusCommand.ExecuteAsync(null);
+    }
+    private void OnNavAboutClick(object sender, RoutedEventArgs e) => SetActivePage(2);
+
+    private void OnHotkeyKeySelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializingHotkeyCombo) return;
+        if (HotkeyKeyCombo.SelectedItem is string key)
+        {
+            ViewModel.HotkeyKeyName = key;
+        }
+    }
+
+    private async Task<bool> ConfirmDialogAsync(string title, string message, string primaryButtonText)
+    {
+        if (RootGrid.XamlRoot is null) return false;
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new TextBlock
+            {
+                Text = message,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 460
+            },
+            PrimaryButtonText = primaryButtonText,
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = RootGrid.XamlRoot,
+            RequestedTheme = RootGrid.RequestedTheme
+        };
+        var result = await dialog.ShowAsync();
+        return result == ContentDialogResult.Primary;
+    }
+
+    private async void OnViewLicenseClick(object sender, RoutedEventArgs e)
+    {
+        await ShowTextDialogAsync("MIT License — RFL AudioLink", ViewModel.LoadLicenseText());
+    }
+
+    private async void OnViewThirdPartyLicensesClick(object sender, RoutedEventArgs e)
+    {
+        await ShowTextDialogAsync("Third-Party Open Source Licenses", ViewModel.GetThirdPartyLicensesText());
+    }
+
+    private async Task ShowTextDialogAsync(string title, string content)
+    {
+        if (RootGrid.XamlRoot is null) return;
+        var dialog = new ContentDialog
+        {
+            Title = title,
+            Content = new ScrollViewer
+            {
+                MaxHeight = 400,
+                Width = 520,
+                Content = new TextBlock
+                {
+                    Text = content,
+                    TextWrapping = TextWrapping.Wrap,
+                    IsTextSelectionEnabled = true,
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 12
+                }
+            },
+            CloseButtonText = "Close",
+            XamlRoot = RootGrid.XamlRoot,
+            RequestedTheme = RootGrid.RequestedTheme
+        };
+        await dialog.ShowAsync();
     }
 
     private void RestoreFullApp()

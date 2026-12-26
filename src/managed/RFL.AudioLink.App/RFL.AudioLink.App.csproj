@@ -19,6 +19,12 @@
   <ItemGroup>
     <Content Include="Assets\rfl-audiolink.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\rfl-audiolink-logo.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\..\LICENSE')" />
+    <Content Include="..\..\..\scripts\driver-action.ps1" Link="scripts\driver-action.ps1" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\..\..\scripts\driver-action.ps1')" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(MSBuildThisFileDirectory)..\..\..\build\driver\Release\x64\package\RflAudioLinkVad.inf')">
+    <Content Include="..\..\..\build\driver\Release\x64\package\*" Link="driver\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

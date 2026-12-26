@@ -380,7 +380,9 @@ bool OutputPipeline::run_session(bool& fatal_skip_reconnect) {
     MmcssScope mmcss(L"Pro Audio");
 
     auto last_tick = std::chrono::steady_clock::now();
-    float smoothed_gain = muted_.load(std::memory_order_relaxed) ? 0.0f : volume_.load(std::memory_order_relaxed);
+    float smoothed_gain = muted_.load(std::memory_order_relaxed)
+        ? 0.0f
+        : (volume_.load(std::memory_order_relaxed) * master_gain_.load(std::memory_order_relaxed));
     float held_peak = 0.0f;
     bool waiting_for_initial_prime = true;
     const size_t target_in_frames = static_cast<size_t>((effective_sync.target_buffer_ms * config_.input_sample_rate) / 1000.0);

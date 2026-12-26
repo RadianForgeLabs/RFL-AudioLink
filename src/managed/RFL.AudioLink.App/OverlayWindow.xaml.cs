@@ -12,8 +12,8 @@ namespace RFL.AudioLink.App;
 
 public sealed partial class OverlayWindow : Window
 {
-    private const int OverlayWidth = 400;
-    private const int OverlayHeight = 520;
+    private const int OverlayWidth = 420;
+    private const int OverlayHeight = 580;
     private const int SwRestore = 9;
     private static readonly nint HwndTopMost = new(-1);
     private const uint SwpNoSize = 0x0001;
@@ -126,7 +126,7 @@ public sealed partial class OverlayWindow : Window
     private void OnWindowActivated(object sender, WindowActivatedEventArgs args)
     {
         // Auto-dismiss compact overlay when user clicks elsewhere, like Windows Quick Settings.
-        if (args.WindowActivationState == WindowActivationState.Deactivated && _appWindow.IsVisible && !ViewModel.IsCalibrating)
+        if (args.WindowActivationState == WindowActivationState.Deactivated && _appWindow.IsVisible)
         {
             HideOverlay();
         }

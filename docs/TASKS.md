@@ -20,3 +20,4 @@
 | T-016 | P8 | Installer packaging, lifecycle test, and Windows 10 verification | Antigravity | In Progress | Per-user Inno Setup 7 installer (`37.01 MB`) verified end-to-end (install/launch/uninstall exit 0) & portable ZIP (`53.23 MB`); Win10 testing open |
 | T-017 | P7 | Custom multi-size app/window/tray/installer icon (`rfl-audiolink.ico`) | Antigravity | Done | 16/32/48/256 px PNG-backed ICO wired cleanly |
 | T-018 | P6 | Native C ABI integration test (`rfl_audio_engine_capi_tests`) | Antigravity | Done | 2/2 CTest suites passing |
+| T-019 | P7 | v1.0.0 polish: remove Auto Sync, fix volume slider coalescing/races, RFL Studios splash screen, Dashboard/Settings/About sidebar, MIT License, custom hotkey, in-app driver manager, Overlay mode & delay controls, `Win+Ctrl+V` output switcher | Antigravity | Done | 0 warnings, 0 errors; 2/2 CTest + 3/3 xUnit passing; bundled `driver\`, `scripts\driver-action.ps1`, and `LICENSE` |

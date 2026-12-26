@@ -3,7 +3,6 @@
 #include "rfl/audio/resampler.hpp"
 #include "rfl/audio/signal_generator.hpp"
 #include "rfl/audio/types.hpp"
-#include "rfl/win/acoustic_calibrator.hpp"
 #include "rfl/win/device_enumerator.hpp"
 #include "rfl/win/endpoint_volume_watcher.hpp"
 #include "rfl/win/output_pipeline.hpp"
@@ -75,7 +74,6 @@ public:
     void set_master_volume(float volume);
     void set_master_mute(bool muted);
     void set_sync_config(const rfl::audio::SyncConfig& sync_config);
-    CalibrationReport run_auto_sync();
 
     // Hot add/remove outputs without stopping existing pipelines.
     bool add_output(const EngineOutputSelection& selection, std::string& error_out);
@@ -108,7 +106,6 @@ private:
     uint32_t last_capture_sr_ = 0;
 
     std::atomic<bool> running_{false};
-    std::atomic<bool> calibrating_{false};
     std::atomic<bool> stop_generator_{false};
     std::atomic<float> master_volume_{1.0f};
     std::atomic<bool> master_muted_{false};

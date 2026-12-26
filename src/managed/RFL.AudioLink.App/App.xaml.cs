@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using RFL.AudioLink.App.Services;
+using RFL.AudioLink.Contracts.Storage;
 
 namespace RFL.AudioLink.App;
 
@@ -7,6 +8,7 @@ public partial class App : Application
 {
     private Mutex? _singleInstanceMutex;
     private MainWindow? _window;
+    private SplashWindow? _splash;
 
     public App()
     {
@@ -26,10 +28,29 @@ public partial class App : Application
         bool startMinimized = Environment.GetCommandLineArgs()
             .Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
 
-        _window = new MainWindow(startMinimized);
-        if (!startMinimized)
+        var settingsRepo = new SettingsRepository();
+        settingsRepo.Initialize();
+        var initialSettings = settingsRepo.LoadSettings();
+
+        _window = new MainWindow(settingsRepo, initialSettings, startMinimized);
+
+        if (startMinimized)
         {
-            _window.Activate();
+            return;
         }
+
+        bool useLightSplash = initialSettings.ThemeMode switch
+        {
+            "Light" => true,
+            "Dark" => false,
+            _ => RequestedTheme == ApplicationTheme.Light
+        };
+
+        _splash = new SplashWindow(useLightSplash, () =>
+        {
+            _splash = null;
+            _window?.Activate();
+        });
+        _splash.Activate();
     }
 }

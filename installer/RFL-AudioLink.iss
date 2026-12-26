@@ -1,6 +1,6 @@
 #define MyAppName "RFL AudioLink"
-#define MyAppVersion "0.1.0"
-#define MyAppPublisher "RadianForgeLabs"
+#define MyAppVersion "1.0.0"
+#define MyAppPublisher "RadianForgeLabs / RFL Studios"
 #define MyAppExeName "RFL.AudioLink.App.exe"
 #define SourceDir "..\artifacts\staging"
 
@@ -21,6 +21,7 @@ OutputBaseFilename=RFL-AudioLink-Setup-{#MyAppVersion}-x64
 Compression=lzma2/normal
 SolidCompression=yes
 WizardStyle=modern
+LicenseFile=..\LICENSE
 SetupIconFile=..\src\managed\RFL.AudioLink.App\Assets\rfl-audiolink.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 CloseApplications=yes

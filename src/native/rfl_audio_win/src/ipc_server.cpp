@@ -386,7 +386,7 @@ std::string IpcServer::process_command(const std::string& json_line) {
     }
 
     if (cmd == "ping") {
-        return "{\"ok\":true,\"version\":\"0.1.0\",\"service\":\"rfl_audio_host\"}";
+        return "{\"ok\":true,\"version\":\"1.0.0\",\"service\":\"rfl_audio_host\"}";
     }
 
     if (cmd == "list_devices") {
@@ -526,29 +526,6 @@ std::string IpcServer::process_command(const std::string& json_line) {
         }
         engine_.set_master_mute(muted);
         return "{\"ok\":true}";
-    }
-
-    if (cmd == "auto_sync") {
-        const auto rep = engine_.run_auto_sync();
-        std::ostringstream oss;
-        oss << "{\"ok\":" << (rep.ok ? "true" : "false")
-            << ",\"message\":\"" << json_escape(rep.message) << "\""
-            << ",\"results\":[";
-        for (size_t i = 0; i < rep.results.size(); ++i) {
-            const auto& r = rep.results[i];
-            if (i > 0) oss << ",";
-            oss << "{"
-                << "\"endpointId\":\"" << json_escape(wide_to_utf8(r.endpoint_id)) << "\","
-                << "\"friendlyName\":\"" << json_escape(wide_to_utf8(r.friendly_name)) << "\","
-                << "\"detected\":" << (r.detected ? "true" : "false") << ","
-                << "\"measuredLatencyMs\":" << r.measured_latency_ms << ","
-                << "\"appliedDelayMs\":" << r.applied_delay_ms << ","
-                << "\"snr\":" << r.snr << ","
-                << "\"note\":\"" << json_escape(r.note) << "\""
-                << "}";
-        }
-        oss << "]}";
-        return oss.str();
     }
 
     return "{\"ok\":false,\"error\":\"Unknown command: " + json_escape(cmd) + "\"}";

@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,39 +14,79 @@ namespace RFL.AudioLink.App.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
+    public const string AppVersion = "1.0.0";
+    public const string GitHubRepoUrl = "https://github.com/RadianForgeLabs/RFL-AudioLink";
+    public const string GitHubIssuesUrl = "https://github.com/RadianForgeLabs/RFL-AudioLink/issues";
+
     private readonly HostProcessService _host = new();
-    private readonly SettingsRepository _settingsRepo = new();
+    private readonly SettingsRepository _settingsRepo;
+    private readonly DriverManagerService _driverManager = new();
     private readonly MediaControlService _media;
     private readonly DispatcherQueue _dispatcher;
     private readonly Action<ElementTheme> _applyTheme;
     private readonly Action<string> _updateTrayTooltip;
+    private readonly Func<uint, uint, string, bool> _applyHotkey;
+    private readonly Func<string, string, string, Task<bool>>? _confirmAsync;
 
     private CancellationTokenSource? _pollCts;
+    private readonly CancellationTokenSource _volumeLoopCts = new();
+    private readonly SemaphoreSlim _volumeSignal = new(0);
+    private readonly object _volumeQueueLock = new();
+    private double? _pendingMasterVolume;
+    private bool? _pendingMasterMute;
+    private readonly Dictionary<string, double> _pendingDeviceVolumes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, bool> _pendingDeviceMutes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, double> _pendingDeviceDelays = new(StringComparer.OrdinalIgnoreCase);
+    private DateTimeOffset _lastMasterVolumeWriteUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastMasterMuteWriteUtc = DateTimeOffset.MinValue;
+
     private readonly Dictionary<string, CancellationTokenSource> _profileSaveTimers = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _profileLock = new();
     private Dictionary<string, SavedOutputProfile> _profiles = new(StringComparer.OrdinalIgnoreCase);
-    private AppSettings _settings = new();
+    private AppSettings _settings;
     private bool _loadingSettings;
     private bool _updatingMasterFromEngine;
     private bool _disposed;
 
     public MainViewModel(
         DispatcherQueue dispatcher,
+        SettingsRepository settingsRepo,
+        AppSettings initialSettings,
         Action<ElementTheme> applyTheme,
-        Action<string> updateTrayTooltip)
+        Action<string> updateTrayTooltip,
+        Func<uint, uint, string, bool> applyHotkey,
+        Func<string, string, string, Task<bool>>? confirmAsync = null)
     {
         _dispatcher = dispatcher;
+        _settingsRepo = settingsRepo;
+        _settings = initialSettings;
         _applyTheme = applyTheme;
         _updateTrayTooltip = updateTrayTooltip;
+        _applyHotkey = applyHotkey;
+        _confirmAsync = confirmAsync;
         _media = new MediaControlService(dispatcher, ApplyMediaSnapshot);
+
         DatabasePath = _settingsRepo.DatabasePath;
         PipeName = _host.PipeName;
+        RuntimePlatformLine = $"{RuntimeInformation.FrameworkDescription} • {RuntimeInformation.OSArchitecture} • {Environment.OSVersion.VersionString}";
+
+        LoadInitialSettingsIntoProperties();
+        StartVolumeSenderLoop();
     }
 
     public ObservableCollection<DeviceItemViewModel> Devices { get; } = [];
 
+    public string[] AvailableHotkeyKeys { get; } =
+    [
+        "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M",
+        "N", "O", "P", "Q", "R", "S", "T", "U", "V", "W", "X", "Y", "Z",
+        "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"
+    ];
+
     public string DatabasePath { get; }
     public string PipeName { get; }
+    public string VersionString => AppVersion;
+    public string RuntimePlatformLine { get; }
 
     [ObservableProperty]
     public partial bool IsConnected { get; set; }
@@ -64,7 +104,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial bool OsVolumeLinked { get; set; }
 
     [ObservableProperty]
-    public partial bool IsCalibrating { get; set; }
+    public partial string CurrentDefaultOutputName { get; set; } = "Unknown";
 
     [ObservableProperty]
     public partial string MediaTitle { get; set; } = "No media playing";
@@ -126,20 +166,64 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string DiagnosticStatus { get; set; } = string.Empty;
 
+    // Custom Global Hotkey properties
+    [ObservableProperty]
+    public partial bool HotkeyAlt { get; set; } = true;
+
+    [ObservableProperty]
+    public partial bool HotkeyCtrl { get; set; }
+
+    [ObservableProperty]
+    public partial bool HotkeyShift { get; set; }
+
+    [ObservableProperty]
+    public partial string HotkeyKeyName { get; set; } = "R";
+
     [ObservableProperty]
     public partial string HotkeyLabel { get; set; } = "Alt+R";
+
+    [ObservableProperty]
+    public partial string HotkeyStatusMessage { get; set; } = string.Empty;
+
+    // Virtual Audio Driver Installer properties
+    [ObservableProperty]
+    public partial string DriverStatusSummary { get; set; } = "Checking…";
+
+    [ObservableProperty]
+    public partial string DriverSignatureSummary { get; set; } = "Checking…";
+
+    [ObservableProperty]
+    public partial string DriverTestModeLabel { get; set; } = "Unknown";
+
+    [ObservableProperty]
+    public partial string DriverActionMessage { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsDriverBusy { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsDriverInstalled { get; set; }
+
+    [ObservableProperty]
+    public partial bool IsTestSigningEnabled { get; set; }
+
+    [ObservableProperty]
+    public partial bool CanDirectInstallDriver { get; set; }
 
     public string PrimaryButtonText => IsRunning ? "Stop Streaming" : "Start Multi-Audio";
     public string PrimaryButtonGlyph => IsRunning ? "\uE71A" : "\uE768";
     public string MasterMuteLabel => IsMasterMuted ? "Unmute" : "Mute All";
     public string MasterMuteGlyph => IsMasterMuted ? "\uE74F" : "\uE767";
     public string MasterVolumeLabel => $"{Math.Round(MasterVolumePercent)}%";
-    public string AutoSyncLabel => IsCalibrating ? "Syncing…" : "Auto Sync";
+    public string MasterVolumeHint => OsVolumeLinked
+        ? "Synced with Windows volume slider"
+        : (SelectedModeIndex == 0 ? "Controls mirrored secondary outputs" : "Master output gain");
     public string MediaPlayPauseGlyph => IsMediaPlaying ? "\uE769" : "\uE768";
     public Visibility MediaThumbVisibility => MediaThumbnail is not null ? Visibility.Visible : Visibility.Collapsed;
     public Visibility MediaFallbackIconVisibility => MediaThumbnail is null ? Visibility.Visible : Visibility.Collapsed;
     public Visibility MediaSourceVisibility => string.IsNullOrWhiteSpace(MediaSourceApp) ? Visibility.Collapsed : Visibility.Visible;
     public string TargetBufferLabel => $"{Math.Round(TargetBufferMs)} ms";
+    public string HotkeyBadgeText => $"{HotkeyLabel} (Overlay)";
     public string OutputSlotSummary
     {
         get
@@ -150,6 +234,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
     public Visibility BannerVisibility => string.IsNullOrWhiteSpace(BannerMessage) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility ErrorVisibility => string.IsNullOrWhiteSpace(ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility DriverActionVisibility => string.IsNullOrWhiteSpace(DriverActionMessage) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility HotkeyStatusVisibility => string.IsNullOrWhiteSpace(HotkeyStatusMessage) ? Visibility.Collapsed : Visibility.Visible;
+    public bool CanClickInstallDriver => !IsDriverBusy && !string.IsNullOrEmpty(DriverManagerService.ResolvePackageDirectory());
+    public bool CanClickUninstallDriver => !IsDriverBusy && IsDriverInstalled;
+    public bool CanClickEnableTestMode => !IsDriverBusy && !IsTestSigningEnabled;
+    public bool CanClickDisableTestMode => !IsDriverBusy && IsTestSigningEnabled;
 
     public string GetTrayStatusSummary()
     {
@@ -159,15 +249,65 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         return $"RFL AudioLink — Streaming to {count} output(s)" + (IsMasterMuted ? " (Muted)" : string.Empty);
     }
 
-    public async Task InitializeAsync()
+    public string LoadLicenseText()
+    {
+        try
+        {
+            string licensePath = Path.Combine(AppContext.BaseDirectory, "LICENSE");
+            if (File.Exists(licensePath))
+            {
+                return File.ReadAllText(licensePath);
+            }
+        }
+        catch { }
+        return """
+            MIT License
+
+            Copyright (c) 2026 RadianForgeLabs / RFL Studios
+
+            Permission is hereby granted, free of charge, to any person obtaining a copy
+            of this software and associated documentation files (the "Software"), to deal
+            in the Software without restriction, including without limitation the rights
+            to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+            copies of the Software, and to permit persons to whom the Software is
+            furnished to do so, subject to the following conditions:
+
+            The above copyright notice and this permission notice shall be included in all
+            copies or substantial portions of the Software.
+
+            THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+            IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+            FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+            """;
+    }
+
+    public string GetThirdPartyLicensesText() => """
+        RFL AudioLink uses the following third-party libraries and toolchains:
+
+        • Microsoft Windows App SDK (WinUI 3) — Microsoft Software License Terms
+          https://github.com/microsoft/WindowsAppSDK
+
+        • CommunityToolkit.Mvvm — MIT License
+          Copyright (c) .NET Foundation and Contributors
+
+        • Microsoft.Data.Sqlite & SQLitePCLRaw.bundle_e_sqlite3 — MIT / Apache-2.0 License
+          SQLite core library is in the Public Domain.
+
+        • xUnit — Apache License 2.0
+          Copyright (c) .NET Foundation and Contributors
+
+        • Microsoft Windows Driver Kit (SysVAD architectural reference) — MS-PL / MIT
+          https://github.com/microsoft/Windows-driver-samples
+
+        • Inno Setup 7 (Installer packaging) — Inno Setup License
+          Copyright (c) Jordan Russell / Martijn Laan
+        """;
+
+    private void LoadInitialSettingsIntoProperties()
     {
         _loadingSettings = true;
         try
         {
-            _settingsRepo.Initialize();
-            _settings = _settingsRepo.LoadSettings();
-            _profiles = _settingsRepo.LoadProfiles();
-
             SelectedModeIndex = _settings.EngineMode switch
             {
                 "TestTone" => 1,
@@ -185,12 +325,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ShowHandsFreeEndpoints = _settings.ShowHandsFreeEndpoints;
             MinimizeToTray = _settings.MinimizeToTray;
             StartWithWindows = _settings.StartWithWindows;
+
+            uint mods = _settings.HotkeyModifiers == 0 ? TrayIconService.ModAlt : _settings.HotkeyModifiers;
+            HotkeyAlt = (mods & TrayIconService.ModAlt) != 0;
+            HotkeyCtrl = (mods & TrayIconService.ModControl) != 0;
+            HotkeyShift = (mods & TrayIconService.ModShift) != 0;
+            HotkeyKeyName = string.IsNullOrWhiteSpace(_settings.HotkeyKey) ? "R" : _settings.HotkeyKey.Trim().ToUpperInvariant();
+            HotkeyLabel = TrayIconService.FormatHotkeyLabel(mods, HotkeyKeyName);
+            OnPropertyChanged(nameof(HotkeyBadgeText));
             ApplyCurrentTheme();
         }
         finally
         {
             _loadingSettings = false;
         }
+    }
+
+    public async Task InitializeAsync()
+    {
+        _profiles = _settingsRepo.LoadProfiles();
 
         try
         {
@@ -199,8 +352,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ErrorMessage = string.Empty;
             StatusHeadline = "Ready — Select 2 to 4 audio outputs (up to 8 max)";
             await RefreshDevicesAsync();
-            // Auto-select Virtual Endpoint (Full Sync) if the RFL AudioLink virtual speaker is currently
-            // the active Windows default output device so users get symmetric multi-BT routing in one click.
+
+            // Auto-select Virtual Endpoint mode if Speakers (RFL AudioLink) is already the OS default.
             if (SelectedModeIndex == 0 && !string.IsNullOrWhiteSpace(VirtualEndpointId))
             {
                 var all = await _host.Client.ListDevicesAsync(activeOnly: true, probeClient3: false);
@@ -219,7 +372,112 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ErrorMessage = ex.Message;
         }
 
+        _ = RefreshDriverStatusAsync();
         _ = _media.InitializeAsync();
+    }
+
+    // Coalescing, strictly ordered sender for Master Volume, Master Mute, and per-device Volume/Mute/Delay.
+    // Eliminates IPC pile-up, out-of-order overwrites, and dropped slider drags.
+    private void StartVolumeSenderLoop()
+    {
+        var token = _volumeLoopCts.Token;
+        _ = Task.Run(async () =>
+        {
+            while (!token.IsCancellationRequested)
+            {
+                try
+                {
+                    await _volumeSignal.WaitAsync(token).ConfigureAwait(false);
+                    // Tiny coalescing pause batches rapid drag ticks into one crisp IPC send.
+                    await Task.Delay(16, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                double? masterVol;
+                bool? masterMute;
+                List<(string Id, double Vol)> devVols;
+                List<(string Id, bool Muted)> devMutes;
+                List<(string Id, double Delay)> devDelays;
+
+                lock (_volumeQueueLock)
+                {
+                    masterVol = _pendingMasterVolume;
+                    _pendingMasterVolume = null;
+                    masterMute = _pendingMasterMute;
+                    _pendingMasterMute = null;
+
+                    devVols = _pendingDeviceVolumes.Select(kv => (kv.Key, kv.Value)).ToList();
+                    _pendingDeviceVolumes.Clear();
+                    devMutes = _pendingDeviceMutes.Select(kv => (kv.Key, kv.Value)).ToList();
+                    _pendingDeviceMutes.Clear();
+                    devDelays = _pendingDeviceDelays.Select(kv => (kv.Key, kv.Value)).ToList();
+                    _pendingDeviceDelays.Clear();
+                }
+
+                if (!IsConnected) continue;
+
+                try
+                {
+                    if (masterVol.HasValue)
+                    {
+                        await _host.Client.SetMasterVolumeAsync(masterVol.Value, token).ConfigureAwait(false);
+                    }
+                    if (masterMute.HasValue)
+                    {
+                        await _host.Client.SetMasterMuteAsync(masterMute.Value, token).ConfigureAwait(false);
+                    }
+                    if (IsRunning)
+                    {
+                        foreach (var (id, vol) in devVols)
+                        {
+                            await _host.Client.SetVolumeAsync(id, vol, token).ConfigureAwait(false);
+                        }
+                        foreach (var (id, muted) in devMutes)
+                        {
+                            await _host.Client.SetMutedAsync(id, muted, token).ConfigureAwait(false);
+                        }
+                        foreach (var (id, delay) in devDelays)
+                        {
+                            await _host.Client.SetDelayMsAsync(id, delay, token).ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _dispatcher.TryEnqueue(() => ErrorMessage = $"Audio control error: {ex.Message}");
+                }
+            }
+        }, token);
+    }
+
+    private void SignalVolumeSender()
+    {
+        if (_volumeSignal.CurrentCount == 0)
+        {
+            _volumeSignal.Release();
+        }
+    }
+
+    partial void OnMasterVolumePercentChanged(double value)
+    {
+        OnPropertyChanged(nameof(MasterVolumeLabel));
+        if (!_updatingMasterFromEngine)
+        {
+            _lastMasterVolumeWriteUtc = DateTimeOffset.UtcNow;
+            double scalar = Math.Clamp(value / 100.0, 0.0, 1.0);
+            lock (_volumeQueueLock)
+            {
+                _pendingMasterVolume = scalar;
+            }
+            SignalVolumeSender();
+        }
     }
 
     private void ApplyMediaSnapshot(MediaSessionSnapshot snap)
@@ -246,64 +504,230 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private Task MediaPreviousAsync() => _media.PreviousAsync();
 
     [RelayCommand]
-    private async Task AutoSyncAsync()
+    private void SwitchOutputFlyout()
     {
-        if (!IsConnected || !IsRunning || IsCalibrating)
+        if (!SystemAudioHelper.OpenSoundOutputFlyout())
         {
-            if (!IsRunning)
-            {
-                ErrorMessage = "Start streaming first, then click Auto Sync to measure headset latencies.";
-            }
-            return;
-        }
-
-        ErrorMessage = string.Empty;
-        IsCalibrating = true;
-        OnPropertyChanged(nameof(AutoSyncLabel));
-        BannerMessage = "Auto Sync listening via microphone — playing short quiet chirps through each headset one at a time…";
-
-        try
-        {
-            var resp = await _host.Client.AutoSyncAsync();
-            if (resp.Ok)
-            {
-                BannerMessage = resp.Message;
-                foreach (var r in resp.Results.Where(x => x.Detected))
-                {
-                    var vm = Devices.FirstOrDefault(d => string.Equals(d.EndpointId, r.EndpointId, StringComparison.OrdinalIgnoreCase));
-                    if (vm is not null)
-                    {
-                        vm.DelayMs = Math.Round(r.AppliedDelayMs);
-                    }
-                }
-            }
-            else
-            {
-                ErrorMessage = resp.Message;
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Auto Sync failed: {ex.Message}";
-        }
-        finally
-        {
-            IsCalibrating = false;
-            OnPropertyChanged(nameof(AutoSyncLabel));
+            SystemAudioHelper.OpenSoundSettings();
+            BannerMessage = "Opened Windows Sound Settings (press Win+Ctrl+V anytime to switch Output device quickly).";
         }
     }
 
-    partial void OnMasterVolumePercentChanged(double value)
+    [RelayCommand]
+    private void OpenSoundSettings()
     {
-        OnPropertyChanged(nameof(MasterVolumeLabel));
-        if (!_updatingMasterFromEngine && IsConnected)
+        try
         {
-            double scalar = Math.Clamp(value / 100.0, 0.0, 1.0);
-            _ = Task.Run(async () =>
-            {
-                try { await _host.Client.SetMasterVolumeAsync(scalar); } catch { }
-            });
+            SystemAudioHelper.OpenSoundSettings();
         }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Could not open Windows Sound Settings: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void OpenGitHub() => SystemAudioHelper.OpenUrl(GitHubRepoUrl);
+
+    [RelayCommand]
+    private void ReportIssue() => SystemAudioHelper.OpenUrl(GitHubIssuesUrl);
+
+    [RelayCommand]
+    private void ApplyHotkey()
+    {
+        uint mods = 0;
+        if (HotkeyCtrl) mods |= TrayIconService.ModControl;
+        if (HotkeyAlt) mods |= TrayIconService.ModAlt;
+        if (HotkeyShift) mods |= TrayIconService.ModShift;
+
+        if (mods == 0)
+        {
+            HotkeyStatusMessage = "Select at least one modifier (Ctrl, Alt, or Shift).";
+            return;
+        }
+
+        string key = string.IsNullOrWhiteSpace(HotkeyKeyName) ? "R" : HotkeyKeyName.Trim().ToUpperInvariant();
+        uint vk = TrayIconService.ParseVirtualKey(key);
+        string label = TrayIconService.FormatHotkeyLabel(mods, key);
+
+        bool ok = _applyHotkey(mods, vk, label);
+        if (ok)
+        {
+            HotkeyLabel = label;
+            OnPropertyChanged(nameof(HotkeyBadgeText));
+            _settings.HotkeyModifiers = mods;
+            _settings.HotkeyKey = key;
+            PersistSettings();
+            HotkeyStatusMessage = $"Overlay hotkey active: {label}";
+            _updateTrayTooltip(GetTrayStatusSummary());
+        }
+        else
+        {
+            HotkeyStatusMessage = $"Could not register {label} (already used by another app). Choose a different combination.";
+        }
+    }
+
+    [RelayCommand]
+    private async Task RefreshDriverStatusAsync()
+    {
+        bool virtPresent = !string.IsNullOrWhiteSpace(VirtualEndpointId);
+        var snap = await _driverManager.QueryStatusAsync(virtPresent);
+        IsDriverInstalled = snap.IsInstalled;
+        IsTestSigningEnabled = snap.IsTestSigningEnabled;
+        CanDirectInstallDriver = snap.CanInstallDirectly;
+        DriverStatusSummary = snap.StatusSummary;
+        DriverSignatureSummary = snap.SignatureSummary;
+        DriverTestModeLabel = snap.CanQueryTestSigning
+            ? (snap.IsTestSigningEnabled ? "ON (Dev Test Signing enabled)" : "OFF (Standard Windows Mode)")
+            : "Unknown";
+        NotifyDriverButtons();
+    }
+
+    [RelayCommand]
+    private async Task InstallDriverAsync()
+    {
+        if (IsDriverBusy) return;
+        DriverActionMessage = string.Empty;
+        ErrorMessage = string.Empty;
+        IsDriverBusy = true;
+        NotifyDriverButtons();
+        try
+        {
+            var res = await _driverManager.InstallAsync();
+            DriverActionMessage = res.Message;
+            if (!res.Ok)
+            {
+                ErrorMessage = res.Message;
+            }
+            else
+            {
+                await Task.Delay(1200);
+                await RefreshDevicesAsync();
+            }
+        }
+        finally
+        {
+            IsDriverBusy = false;
+            await RefreshDriverStatusAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task UninstallDriverAsync()
+    {
+        if (IsDriverBusy) return;
+        if (_confirmAsync is not null)
+        {
+            bool confirmed = await _confirmAsync(
+                "Uninstall Virtual Speaker Driver",
+                "This removes Speakers (RFL AudioLink) and its driver package from Windows DriverStore (administrator prompt required). Active Virtual Endpoint streaming will stop.",
+                "Uninstall");
+            if (!confirmed) return;
+        }
+
+        DriverActionMessage = string.Empty;
+        ErrorMessage = string.Empty;
+        IsDriverBusy = true;
+        NotifyDriverButtons();
+        try
+        {
+            if (IsRunning && SelectedModeIndex == 2)
+            {
+                await ToggleStreamingAsync();
+            }
+            var res = await _driverManager.UninstallAsync();
+            DriverActionMessage = res.Message;
+            if (!res.Ok)
+            {
+                ErrorMessage = res.Message;
+            }
+            else
+            {
+                await Task.Delay(800);
+                await RefreshDevicesAsync();
+            }
+        }
+        finally
+        {
+            IsDriverBusy = false;
+            await RefreshDriverStatusAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task EnableTestModeAsync()
+    {
+        if (IsDriverBusy) return;
+        if (_confirmAsync is not null)
+        {
+            bool confirmed = await _confirmAsync(
+                "Enable Windows Test Signing Mode (Developer Option)",
+                "The bundled virtual audio driver is currently signed with a self-signed development certificate. Enabling Test Signing Mode allows Windows to load it after a reboot (Secure Boot must be OFF in UEFI).\n\nFor standard non-Test-Mode Windows 11 distribution, a Microsoft Partner Center EV Attestation/WHQL-signed driver package is required.",
+                "Enable Test Mode");
+            if (!confirmed) return;
+        }
+        IsDriverBusy = true;
+        NotifyDriverButtons();
+        try
+        {
+            var res = await _driverManager.SetTestSigningAsync(true);
+            DriverActionMessage = res.Message;
+            if (!res.Ok) ErrorMessage = res.Message;
+        }
+        finally
+        {
+            IsDriverBusy = false;
+            await RefreshDriverStatusAsync();
+        }
+    }
+
+    [RelayCommand]
+    private async Task DisableTestModeAsync()
+    {
+        if (IsDriverBusy) return;
+        if (_confirmAsync is not null)
+        {
+            bool confirmed = await _confirmAsync(
+                "Disable Windows Test Signing Mode",
+                "Disabling Test Signing restores standard Windows driver verification after reboot. Note: a test-signed virtual speaker driver will stop loading until replaced with a WHQL-signed package.",
+                "Disable Test Mode");
+            if (!confirmed) return;
+        }
+        IsDriverBusy = true;
+        NotifyDriverButtons();
+        try
+        {
+            var res = await _driverManager.SetTestSigningAsync(false);
+            DriverActionMessage = res.Message;
+            if (!res.Ok) ErrorMessage = res.Message;
+        }
+        finally
+        {
+            IsDriverBusy = false;
+            await RefreshDriverStatusAsync();
+        }
+    }
+
+    [RelayCommand]
+    private void OpenDriverFolder()
+    {
+        string? dir = DriverManagerService.ResolvePackageDirectory();
+        if (!string.IsNullOrEmpty(dir))
+        {
+            SystemAudioHelper.OpenFolder(dir);
+        }
+        else
+        {
+            DriverActionMessage = "Driver folder not found in this build.";
+        }
+    }
+
+    private void NotifyDriverButtons()
+    {
+        OnPropertyChanged(nameof(CanClickInstallDriver));
+        OnPropertyChanged(nameof(CanClickUninstallDriver));
+        OnPropertyChanged(nameof(CanClickEnableTestMode));
+        OnPropertyChanged(nameof(CanClickDisableTestMode));
     }
 
     private AudioDeviceDto? FindVirtualCaptureEndpoint(IEnumerable<AudioDeviceDto> list)
@@ -323,14 +747,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         VirtualEndpointId = virt?.Id ?? string.Empty;
         VirtualEndpointName = virt?.FriendlyName ?? string.Empty;
 
+        var defaultDev = list.FirstOrDefault(d => d.IsDefaultMultimedia) ?? list.FirstOrDefault(d => d.IsDefaultConsole);
+        CurrentDefaultOutputName = defaultDev?.FriendlyName ?? "None detected";
+
         return list.Where(d =>
         {
             if (!ShowHandsFreeEndpoints && d.Transport == "BluetoothHandsFree")
             {
                 return false;
             }
-            // Hide the virtual capture sink from output checkboxes when using Virtual Endpoint mode
-            // (prevents accidental self-routing feedback loops).
             if (SelectedModeIndex == 2 && virt is not null &&
                 string.Equals(d.Id, virt.Id, StringComparison.OrdinalIgnoreCase))
             {
@@ -351,7 +776,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             var activeIds = filtered.Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            // Remove disappeared endpoints.
             for (int i = Devices.Count - 1; i >= 0; --i)
             {
                 if (!activeIds.Contains(Devices[i].EndpointId))
@@ -360,7 +784,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
             }
 
-            // Upsert existing/new endpoints while preserving user settings.
             bool autoSelectedDefaults = Devices.Count == 0 && _profiles.Count == 0;
             foreach (var dto in filtered)
             {
@@ -455,11 +878,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (string.IsNullOrWhiteSpace(VirtualEndpointId))
                 {
-                    ErrorMessage = "No virtual audio output endpoint detected. Install RFL AudioLink Virtual Speaker (or switch to Mirror System Audio).";
+                    ErrorMessage = "No virtual audio output endpoint detected. Open Settings → Virtual Audio Driver to install Speakers (RFL AudioLink), or switch to Mirror System Audio.";
                     return;
                 }
                 captureId = VirtualEndpointId;
             }
+
             var status = await _host.Client.StartAsync(
                 mode,
                 selected.Select(s => s.EndpointId),
@@ -467,7 +891,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 EnableDriftCompensation,
                 captureId);
 
-            // Push persisted per-device volume, mute, and delay immediately.
+            // Immediately push persisted per-device volume, mute, and delay.
             foreach (var d in selected)
             {
                 await _host.Client.SetVolumeAsync(d.EndpointId, d.VolumePercent / 100.0);
@@ -475,6 +899,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 await _host.Client.SetDelayMsAsync(d.EndpointId, d.DelayMs);
             }
 
+            // Re-push master volume if not linked to OS endpoint slider (otherwise OS volume is authoritative on start).
+            if (!status.OsVolumeLinked)
+            {
+                await _host.Client.SetMasterVolumeAsync(Math.Clamp(MasterVolumePercent / 100.0, 0.0, 1.0));
+                await _host.Client.SetMasterMuteAsync(IsMasterMuted);
+            }
+
+            status = await _host.Client.GetStatusAsync();
             ApplyEngineStatus(status);
         }
         catch (Exception ex)
@@ -484,23 +916,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task ToggleMasterMuteAsync()
+    private Task ToggleMasterMuteAsync()
     {
+        _lastMasterMuteWriteUtc = DateTimeOffset.UtcNow;
         IsMasterMuted = !IsMasterMuted;
         OnPropertyChanged(nameof(MasterMuteLabel));
         OnPropertyChanged(nameof(MasterMuteGlyph));
-        if (IsConnected)
+        lock (_volumeQueueLock)
         {
-            try
-            {
-                await _host.Client.SetMasterMuteAsync(IsMasterMuted);
-            }
-            catch (Exception ex)
-            {
-                ErrorMessage = ex.Message;
-            }
+            _pendingMasterMute = IsMasterMuted;
         }
+        SignalVolumeSender();
         _updateTrayTooltip(GetTrayStatusSummary());
+        return Task.CompletedTask;
     }
 
     private async Task HandleSelectionChangedAsync(DeviceItemViewModel vm)
@@ -532,43 +960,46 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _updateTrayTooltip(GetTrayStatusSummary());
     }
 
-    private async Task HandleVolumeChangedAsync(DeviceItemViewModel vm)
+    private Task HandleVolumeChangedAsync(DeviceItemViewModel vm)
     {
         SaveProfile(vm);
-        if (IsConnected && IsRunning && vm.IsSelected)
+        if (IsRunning && vm.IsSelected)
         {
-            try
+            lock (_volumeQueueLock)
             {
-                await _host.Client.SetVolumeAsync(vm.EndpointId, vm.VolumePercent / 100.0);
+                _pendingDeviceVolumes[vm.EndpointId] = vm.VolumePercent / 100.0;
             }
-            catch { /* Polling reports errors cleanly */ }
+            SignalVolumeSender();
         }
+        return Task.CompletedTask;
     }
 
-    private async Task HandleMuteChangedAsync(DeviceItemViewModel vm)
+    private Task HandleMuteChangedAsync(DeviceItemViewModel vm)
     {
         SaveProfile(vm);
-        if (IsConnected && IsRunning && vm.IsSelected)
+        if (IsRunning && vm.IsSelected)
         {
-            try
+            lock (_volumeQueueLock)
             {
-                await _host.Client.SetMutedAsync(vm.EndpointId, vm.IsMuted);
+                _pendingDeviceMutes[vm.EndpointId] = vm.IsMuted;
             }
-            catch { }
+            SignalVolumeSender();
         }
+        return Task.CompletedTask;
     }
 
-    private async Task HandleDelayChangedAsync(DeviceItemViewModel vm)
+    private Task HandleDelayChangedAsync(DeviceItemViewModel vm)
     {
         SaveProfile(vm);
-        if (IsConnected && IsRunning && vm.IsSelected)
+        if (IsRunning && vm.IsSelected)
         {
-            try
+            lock (_volumeQueueLock)
             {
-                await _host.Client.SetDelayMsAsync(vm.EndpointId, vm.DelayMs);
+                _pendingDeviceDelays[vm.EndpointId] = vm.DelayMs;
             }
-            catch { }
+            SignalVolumeSender();
         }
+        return Task.CompletedTask;
     }
 
     private void SaveProfile(DeviceItemViewModel vm, bool immediate = false)
@@ -649,19 +1080,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void OpenSoundSettings()
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo("ms-settings:sound") { UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = $"Could not open Windows Sound Settings: {ex.Message}";
-        }
-    }
-
-    [RelayCommand]
     private async Task ExportDiagnosticsAsync()
     {
         try
@@ -671,13 +1089,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             string path = Path.Combine(dir, $"diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.md");
 
             var sb = new StringBuilder();
-            sb.AppendLine("# RFL AudioLink Diagnostics Report");
+            sb.AppendLine($"# RFL AudioLink v{AppVersion} Diagnostics Report");
             sb.AppendLine();
             sb.AppendLine($"- **Generated**: {DateTimeOffset.Now:O}");
-            sb.AppendLine($"- **OS**: {Environment.OSVersion.VersionString} (64-bit: {Environment.Is64BitOperatingSystem})");
+            sb.AppendLine($"- **OS**: {RuntimePlatformLine}");
+            sb.AppendLine($"- **Windows Default Output**: {CurrentDefaultOutputName}");
             sb.AppendLine($"- **Engine Connected**: {IsConnected}");
             sb.AppendLine($"- **Engine Running**: {IsRunning}");
             sb.AppendLine($"- **Capture Info**: {CaptureInfoLine}");
+            sb.AppendLine($"- **Driver Status**: {DriverStatusSummary}");
+            sb.AppendLine($"- **Driver Signature**: {DriverSignatureSummary}");
+            sb.AppendLine($"- **Test Signing Mode**: {DriverTestModeLabel}");
+            sb.AppendLine($"- **Overlay Hotkey**: {HotkeyLabel}");
             sb.AppendLine($"- **Selected Outputs**: {Devices.Count(d => d.IsSelected)}");
             sb.AppendLine($"- **Settings DB**: `{DatabasePath}`");
             sb.AppendLine($"- **IPC Pipe**: `{PipeName}`");
@@ -697,7 +1120,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 sb.AppendLine("## Live Output Pipelines");
                 foreach (var o in st.Outputs)
                 {
-                    sb.AppendLine($"- **{o.FriendlyName}** (`{o.State}`): frames={o.FramesWritten}, fill={o.BufferFillMs:0.0}/{o.TargetBufferMs:0.0} ms, drift={o.DriftPpm:+0.0;-0.0;0.0} ppm, UR={o.UnderrunEvents}, OR={o.OverrunEvents}, drops={o.DroppedFrames}, reconnects={o.ReconnectAttempts}");
+                    sb.AppendLine($"- **{o.FriendlyName}** (`{o.State}`): frames={o.FramesWritten}, vol={o.Volume:0.00}, muted={o.IsMuted}, fill={o.BufferFillMs:0.0}/{o.TargetBufferMs:0.0} ms, drift={o.DriftPpm:+0.0;-0.0;0.0} ppm, UR={o.UnderrunEvents}, OR={o.OverrunEvents}, drops={o.DroppedFrames}, reconnects={o.ReconnectAttempts}");
                 }
             }
 
@@ -714,13 +1137,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedModeIndexChanged(int value)
     {
         PersistSettings();
+        OnPropertyChanged(nameof(MasterVolumeHint));
         if (!_loadingSettings)
         {
             if (value == 2)
             {
                 BannerMessage = string.IsNullOrWhiteSpace(VirtualEndpointId)
-                    ? "Virtual Endpoint mode: RFL AudioLink Virtual Speaker driver is not installed yet. Switch to Mirror System Audio or install the driver."
-                    : $"Virtual Endpoint ready — choose \"{VirtualEndpointName}\" in Windows Sound output (Win+Ctrl+V) to route all system audio with independent delay on every Bluetooth headset.";
+                    ? "Virtual Endpoint mode: RFL AudioLink Virtual Speaker driver is not installed yet. Open Settings → Virtual Audio Driver to install it, or switch to Mirror System Audio."
+                    : $"Virtual Endpoint ready — click \"Switch Output (Win+Ctrl+V)\" and choose \"{VirtualEndpointName}\" for symmetric routing and manual delay across every Bluetooth headset.";
             }
             else if (!IsRunning)
             {
@@ -729,16 +1153,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _ = RefreshDevicesAsync();
         }
     }
+
     partial void OnSelectedThemeIndexChanged(int value)
     {
         PersistSettings();
         ApplyCurrentTheme();
     }
+
     partial void OnTargetBufferMsChanged(double value)
     {
         OnPropertyChanged(nameof(TargetBufferLabel));
         PersistSettings();
     }
+
     partial void OnEnableDriftCompensationChanged(bool value) => PersistSettings();
     partial void OnMinimizeToTrayChanged(bool value) => PersistSettings();
     partial void OnStartWithWindowsChanged(bool value)
@@ -756,6 +1183,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
         }
     }
+
     partial void OnShowHandsFreeEndpointsChanged(bool value)
     {
         PersistSettings();
@@ -766,8 +1194,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     partial void OnIsRunningChanged(bool value) => NotifyStateProperties();
+    partial void OnOsVolumeLinkedChanged(bool value) => OnPropertyChanged(nameof(MasterVolumeHint));
     partial void OnBannerMessageChanged(string value) => OnPropertyChanged(nameof(BannerVisibility));
     partial void OnErrorMessageChanged(string value) => OnPropertyChanged(nameof(ErrorVisibility));
+    partial void OnDriverActionMessageChanged(string value) => OnPropertyChanged(nameof(DriverActionVisibility));
+    partial void OnHotkeyStatusMessageChanged(string value) => OnPropertyChanged(nameof(HotkeyStatusVisibility));
 
     private void ApplyCurrentTheme()
     {
@@ -842,15 +1273,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         IsRunning = status.IsRunning;
         OsVolumeLinked = status.OsVolumeLinked;
+
+        // Protect local slider drags from stale 250 ms poll snapshots (900 ms grace window).
+        var now = DateTimeOffset.UtcNow;
+        bool protectVol = (now - _lastMasterVolumeWriteUtc).TotalMilliseconds < 900;
+        bool protectMute = (now - _lastMasterMuteWriteUtc).TotalMilliseconds < 900;
+
         _updatingMasterFromEngine = true;
         try
         {
-            double pct = Math.Round(Math.Clamp(status.MasterVolume, 0.0, 1.0) * 100.0);
-            if (Math.Abs(MasterVolumePercent - pct) >= 1.0)
+            if (!protectVol)
             {
-                MasterVolumePercent = pct;
+                double pct = Math.Round(Math.Clamp(status.MasterVolume, 0.0, 1.0) * 100.0);
+                if (Math.Abs(MasterVolumePercent - pct) >= 1.0)
+                {
+                    MasterVolumePercent = pct;
+                }
             }
-            if (IsMasterMuted != status.MasterMuted)
+            if (!protectMute && IsMasterMuted != status.MasterMuted)
             {
                 IsMasterMuted = status.MasterMuted;
                 OnPropertyChanged(nameof(MasterMuteLabel));
@@ -861,7 +1301,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _updatingMasterFromEngine = false;
         }
-        if (!IsCalibrating && !string.IsNullOrEmpty(status.Note))
+
+        if (!string.IsNullOrEmpty(status.Note))
         {
             BannerMessage = status.Note;
         }
@@ -934,6 +1375,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public async Task ShutdownAsync()
     {
         _pollCts?.Cancel();
+        _volumeLoopCts.Cancel();
         await _host.ShutdownAsync();
     }
 
@@ -951,6 +1393,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             _profileSaveTimers.Clear();
         }
+        _volumeLoopCts.Cancel();
+        _volumeLoopCts.Dispose();
+        _volumeSignal.Dispose();
         _pollCts?.Cancel();
         _pollCts?.Dispose();
         _host.Dispose();

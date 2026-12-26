@@ -25,7 +25,9 @@ public sealed class ContractsTests
                 EnableDriftCompensation = false,
                 MinimizeToTray = true,
                 ShowHandsFreeEndpoints = true,
-                StartWithWindows = true
+                StartWithWindows = true,
+                HotkeyModifiers = 0x0003, // MOD_ALT | MOD_CONTROL
+                HotkeyKey = "L"
             });
 
             var loaded = repo.LoadSettings();
@@ -36,6 +38,8 @@ public sealed class ContractsTests
             Assert.True(loaded.MinimizeToTray);
             Assert.True(loaded.ShowHandsFreeEndpoints);
             Assert.True(loaded.StartWithWindows);
+            Assert.Equal(0x0003u, loaded.HotkeyModifiers);
+            Assert.Equal("L", loaded.HotkeyKey);
 
             repo.UpsertProfile(new SavedOutputProfile
             {

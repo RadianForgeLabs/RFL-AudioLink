@@ -194,42 +194,6 @@ public sealed record EngineStatusDto
     public List<OutputMetricsDto> Outputs { get; init; } = [];
 }
 
-public sealed record CalibrationDeviceResultDto
-{
-    [JsonPropertyName("endpointId")]
-    public string EndpointId { get; init; } = string.Empty;
-
-    [JsonPropertyName("friendlyName")]
-    public string FriendlyName { get; init; } = string.Empty;
-
-    [JsonPropertyName("detected")]
-    public bool Detected { get; init; }
-
-    [JsonPropertyName("measuredLatencyMs")]
-    public double MeasuredLatencyMs { get; init; }
-
-    [JsonPropertyName("appliedDelayMs")]
-    public double AppliedDelayMs { get; init; }
-
-    [JsonPropertyName("snr")]
-    public double Snr { get; init; }
-
-    [JsonPropertyName("note")]
-    public string Note { get; init; } = string.Empty;
-}
-
-public sealed record AutoSyncResponseDto
-{
-    [JsonPropertyName("ok")]
-    public bool Ok { get; init; }
-
-    [JsonPropertyName("message")]
-    public string Message { get; init; } = string.Empty;
-
-    [JsonPropertyName("results")]
-    public List<CalibrationDeviceResultDto> Results { get; init; } = [];
-}
-
 public sealed record SavedOutputProfile
 {
     public string EndpointId { get; set; } = string.Empty;
@@ -249,4 +213,6 @@ public sealed record AppSettings
     public bool MinimizeToTray { get; set; } = true;
     public bool ShowHandsFreeEndpoints { get; set; } = false;
     public bool StartWithWindows { get; set; } = false;
+    public uint HotkeyModifiers { get; set; } = 0x0001; // MOD_ALT
+    public string HotkeyKey { get; set; } = "R";
 }
