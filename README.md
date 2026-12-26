@@ -4,7 +4,7 @@
 
 ## Status
 
-Active release **v1.0.0** (MIT License) — RadianForgeLabs / RFL Studios.
+Active release **v1.0.0-beta.1** (Beta, MIT License) — RadianForgeLabs / RFL Studios.
 
 - Target OS: Windows 11 x64 (Build 22000+, verified on Build 26300)
 - Verified: **3 simultaneous Bluetooth devices** working via `Speakers (RFL AudioLink)` virtual endpoint mode (4th slot ready, architected up to 8 outputs).
@@ -43,8 +43,8 @@ RFL-AudioLink/
 # Build native engine + managed solution + run unit tests
 .\scripts\build.ps1 -Configuration Release -RunTests
 
-# Package portable ZIP and Inno Setup 7 per-user installer (v1.0.0)
-.\scripts\package.ps1 -Configuration Release -Version 1.0.0
+# Package portable ZIP and Inno Setup 7 installer (installs to Program Files\RadianForgeLabs\RFL Studios\RFL AudioLink)
+.\scripts\package.ps1 -Configuration Release -Version 1.0.0-beta.1
 ```
 
 ## Diagnostic CLI Usage

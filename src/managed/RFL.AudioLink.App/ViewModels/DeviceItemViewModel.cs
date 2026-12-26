@@ -118,11 +118,11 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         {
             _suppressCallbacks = false;
         }
-        NotifyComputed();
     }
 
     public void UpdateMetadata(AudioDeviceDto dto)
     {
+        // ObservableProperty only raises PropertyChanged when values actually change.
         FriendlyName = dto.FriendlyName;
         TransportDisplay = dto.TransportDisplay;
         FormatDisplay = dto.FormatDisplay;
@@ -131,7 +131,6 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         IsDefault = dto.IsDefaultMultimedia || dto.IsDefaultConsole;
         SupportsAudioClient3 = dto.SupportsAudioClient3;
         BatteryPercent = dto.BatteryPercent;
-        NotifyComputed();
     }
 
     public void ApplyTelemetry(OutputMetricsDto? m)
@@ -142,19 +141,30 @@ public sealed partial class DeviceItemViewModel : ObservableObject
             PeakPercent = 0.0;
             TelemetryLine = string.Empty;
             LastError = string.Empty;
+            return;
         }
-        else
-        {
-            PipelineState = m.State;
-            // Scale subtle peaks (e.g. -24 dBFS = 0.063) visually with sqrt curve for crisp meter readability.
-            PeakPercent = Math.Clamp(Math.Sqrt(Math.Max(0.0, m.PeakLinear)) * 100.0, 0.0, 100.0);
-            LastError = m.State == "SkippedDefaultMirror" ? string.Empty : m.LastError;
-            TelemetryLine = m.State == "Running"
-                ? $"Frames {m.FramesWritten:N0}  •  Fill {m.BufferFillMs:0.0}/{m.TargetBufferMs:0.0} ms  •  Drift {m.DriftPpm:+0.0;-0.0;0.0} ppm  •  UR {m.UnderrunEvents}  •  Drop {m.DroppedFrames}"
-                : (m.ReconnectAttempts > 0 ? $"Reconnect attempts: {m.ReconnectAttempts}" : string.Empty);
-        }
-        NotifyComputed();
+
+        PipelineState = m.State;
+        // Scale subtle peaks visually with sqrt curve for crisp meter readability.
+        double peak = Math.Round(Math.Clamp(Math.Sqrt(Math.Max(0.0, m.PeakLinear)) * 100.0, 0.0, 100.0), 1);
+        PeakPercent = peak;
+        LastError = m.State == "SkippedDefaultMirror" ? string.Empty : m.LastError;
+        TelemetryLine = m.State == "Running"
+            ? $"Frames {m.FramesWritten:N0}  •  Fill {m.BufferFillMs:0.0}/{m.TargetBufferMs:0.0} ms  •  Drift {m.DriftPpm:+0.0;-0.0;0.0} ppm  •  UR {m.UnderrunEvents}  •  Drop {m.DroppedFrames}"
+            : (m.ReconnectAttempts > 0 ? $"Reconnect attempts: {m.ReconnectAttempts}" : string.Empty);
     }
+
+    partial void OnBatteryPercentChanged(int value)
+    {
+        OnPropertyChanged(nameof(BatteryVisibility));
+        OnPropertyChanged(nameof(BatteryLabel));
+    }
+
+    partial void OnIsDefaultChanged(bool value) => OnPropertyChanged(nameof(DefaultBadgeVisibility));
+    partial void OnBluetoothAddressChanged(string value) => OnPropertyChanged(nameof(AddressVisibility));
+    partial void OnLastErrorChanged(string value) => OnPropertyChanged(nameof(ErrorVisibility));
+    partial void OnTelemetryLineChanged(string value) => OnPropertyChanged(nameof(TelemetryVisibility));
+    partial void OnPipelineStateChanged(string value) => OnPropertyChanged(nameof(StateBadgeLabel));
 
     partial void OnIsSelectedChanged(bool value)
     {
@@ -190,19 +200,5 @@ public sealed partial class DeviceItemViewModel : ObservableObject
         {
             _ = _onDelayChanged(this);
         }
-    }
-
-    private void NotifyComputed()
-    {
-        OnPropertyChanged(nameof(BatteryVisibility));
-        OnPropertyChanged(nameof(BatteryLabel));
-        OnPropertyChanged(nameof(DefaultBadgeVisibility));
-        OnPropertyChanged(nameof(AddressVisibility));
-        OnPropertyChanged(nameof(ErrorVisibility));
-        OnPropertyChanged(nameof(TelemetryVisibility));
-        OnPropertyChanged(nameof(VolumeLabel));
-        OnPropertyChanged(nameof(DelayLabel));
-        OnPropertyChanged(nameof(MuteGlyph));
-        OnPropertyChanged(nameof(StateBadgeLabel));
     }
 }

@@ -13,7 +13,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 if(MSVC)
-    add_compile_options(/W4 /permissive- /Zc:__cplusplus /EHsc /utf-8 /MP)
+    add_compile_options(/W4 /permissive- /Zc:__cplusplus /EHsc /utf-8 /MP /Gy)
+    add_link_options($<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
     add_compile_definitions(
         UNICODE
         _UNICODE

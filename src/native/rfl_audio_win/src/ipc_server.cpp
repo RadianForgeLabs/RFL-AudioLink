@@ -386,7 +386,7 @@ std::string IpcServer::process_command(const std::string& json_line) {
     }
 
     if (cmd == "ping") {
-        return "{\"ok\":true,\"version\":\"1.0.0\",\"service\":\"rfl_audio_host\"}";
+        return "{\"ok\":true,\"version\":\"1.0.0-beta.1\",\"service\":\"rfl_audio_host\"}";
     }
 
     if (cmd == "list_devices") {

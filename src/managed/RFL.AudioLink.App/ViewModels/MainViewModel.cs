@@ -14,7 +14,7 @@ namespace RFL.AudioLink.App.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
-    public const string AppVersion = "1.0.0";
+    public const string AppVersion = "1.0.0-beta.1";
     public const string GitHubRepoUrl = "https://github.com/RadianForgeLabs/RFL-AudioLink";
     public const string GitHubIssuesUrl = "https://github.com/RadianForgeLabs/RFL-AudioLink/issues";
 
@@ -1483,7 +1483,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             d.ApplyTelemetry(byId.TryGetValue(d.EndpointId, out var m) ? m : null);
         }
-        OnPropertyChanged(nameof(OutputSlotSummary));
+        // Only recompute Slot summary if selection changed (avoids redundant binding churn during polls).
         _updateTrayTooltip(GetTrayStatusSummary());
     }
 

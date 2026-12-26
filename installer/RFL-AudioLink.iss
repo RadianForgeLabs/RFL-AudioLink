@@ -1,6 +1,6 @@
 #define MyAppName "RFL AudioLink"
-#define MyAppVersion "1.0.0"
-#define MyAppPublisher "RadianForgeLabs / RFL Studios"
+#define MyAppVersion "1.0.0-beta.1"
+#define MyAppPublisher "RadianForgeLabs"
 #define MyAppExeName "RFL.AudioLink.App.exe"
 #define SourceDir "..\artifacts\staging"
 
@@ -9,16 +9,16 @@ AppId={{8F9E5A12-3B64-4B7A-9C10-RFLAUDIOLINK}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\Programs\RadianForgeLabs\RFL AudioLink
-DefaultGroupName=RadianForgeLabs\RFL AudioLink
+DefaultDirName={autopf}\RadianForgeLabs\RFL Studios\RFL AudioLink
+DefaultGroupName=RadianForgeLabs\RFL Studios\RFL AudioLink
 DisableProgramGroupPage=yes
-PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
+PrivilegesRequired=admin
+PrivilegesRequiredOverridesAllowed=commandline
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\artifacts
 OutputBaseFilename=RFL-AudioLink-Setup-{#MyAppVersion}-x64
-Compression=lzma2/normal
+Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 LicenseFile=..\LICENSE
@@ -42,7 +42,7 @@ Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

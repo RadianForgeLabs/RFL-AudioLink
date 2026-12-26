@@ -22,6 +22,9 @@ public sealed partial class MainWindow : Window
     private const uint SwpNoMove = 0x0002;
     private const uint SwpShowWindow = 0x0040;
 
+    private static readonly SolidColorBrush ActiveNavBrush = new(Color.FromArgb(32, 59, 130, 246));
+    private static readonly SolidColorBrush TransparentNavBrush = new(Colors.Transparent);
+
     private readonly nint _hwnd;
     private readonly AppWindow _appWindow;
     private readonly TrayIconService _tray;
@@ -128,12 +131,9 @@ public sealed partial class MainWindow : Window
         NavSettingsPill.Opacity = index == 1 ? 1.0 : 0.0;
         NavAboutPill.Opacity = index == 2 ? 1.0 : 0.0;
 
-        var activeBg = new SolidColorBrush(Color.FromArgb(32, 59, 130, 246));
-        var transparent = new SolidColorBrush(Colors.Transparent);
-
-        NavDashboardBtn.Background = index == 0 ? activeBg : transparent;
-        NavSettingsBtn.Background = index == 1 ? activeBg : transparent;
-        NavAboutBtn.Background = index == 2 ? activeBg : transparent;
+        NavDashboardBtn.Background = index == 0 ? ActiveNavBrush : TransparentNavBrush;
+        NavSettingsBtn.Background = index == 1 ? ActiveNavBrush : TransparentNavBrush;
+        NavAboutBtn.Background = index == 2 ? ActiveNavBrush : TransparentNavBrush;
     }
 
     private void OnNavDashboardClick(object sender, RoutedEventArgs e) => SetActivePage(0);

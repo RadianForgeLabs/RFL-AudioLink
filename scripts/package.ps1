@@ -1,7 +1,7 @@
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
-    [string]$Version = "1.0.0",
+    [string]$Version = "1.0.0-beta.1",
     [switch]$SkipBuild
 )
 
@@ -32,6 +32,19 @@ try {
     Copy-Item (Join-Path $NativeBin "rfl_audio_engine.dll") -Destination $StagingDir -Force
     Copy-Item (Join-Path $NativeBin "rfl_audiolink_cli.exe") -Destination $StagingDir -Force
     Copy-Item (Join-Path $RepoRoot "LICENSE") -Destination $StagingDir -Force
+
+    # Strip unused bloat (debug symbols, XML docs, unused non-English locale MUI folders,
+    # and unused Windows AI/ML runtime binaries that WinAppSDK 1.8 bundles by default).
+    Get-ChildItem $StagingDir -Recurse -Include "*.pdb","*.xml" | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem $StagingDir -Directory | Where-Object {
+        $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]+){1,2}$' -and $_.Name -ne 'en-US'
+    } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    foreach ($unused in @("onnxruntime.dll", "DirectML.dll", "Microsoft.Windows.AI.MachineLearning.dll", "NpuDetect")) {
+        $target = Join-Path $StagingDir $unused
+        if (Test-Path $target) {
+            Remove-Item $target -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
 
     $ScriptsStage = Join-Path $StagingDir "scripts"
     New-Item -ItemType Directory -Path $ScriptsStage -Force | Out-Null

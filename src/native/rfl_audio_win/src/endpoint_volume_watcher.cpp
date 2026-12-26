@@ -235,9 +235,9 @@ void EndpointVolumeWatcher::worker_loop(std::wstring endpoint_id, VolumeChangedC
 
     HANDLE handles[2] = {static_cast<HANDLE>(stop_event_), static_cast<HANDLE>(wake_event_)};
 
-    // Wait on stop/wake with 40 ms timeout so we ALSO poll OS volume & mute directly as a rock-solid fallback.
+    // Wait on stop/wake with 80 ms timeout (callback handles instant changes; poll is a safety net).
     while (!stop_requested_.load(std::memory_order_acquire)) {
-        const DWORD wait_res = WaitForMultipleObjects(2, handles, FALSE, 40);
+        const DWORD wait_res = WaitForMultipleObjects(2, handles, FALSE, 80);
         if (stop_requested_.load(std::memory_order_acquire) || wait_res == WAIT_OBJECT_0) {
             break;
         }
