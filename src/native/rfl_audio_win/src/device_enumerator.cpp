@@ -238,7 +238,9 @@ rfl::audio::TransportType classify_transport(
     if (iface_low.find(L"virtual") != std::wstring::npos ||
         desc_low.find(L"vb-audio") != std::wstring::npos ||
         desc_low.find(L"virtual audio") != std::wstring::npos ||
-        desc_low.find(L"rfl audiolink virtual") != std::wstring::npos ||
+        desc_low.find(L"rfl audiolink") != std::wstring::npos ||
+        name_low.find(L"rfl audiolink") != std::wstring::npos ||
+        pnp_low.find(L"rflaudiolink") != std::wstring::npos ||
         pnp_low.rfind(L"root\\media\\", 0) == 0) {
         return rfl::audio::TransportType::Virtual;
     }

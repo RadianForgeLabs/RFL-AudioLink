@@ -26,7 +26,8 @@ Status legend:
 | Bluetooth LE Audio (unicast / LC3) via Core Audio endpoint | Documented API (Untested) | Realtek BT LE Audio Driver `2.0.12.0` present on dev machine; no LE Audio headset paired yet |
 | Bluetooth LE Audio Broadcast (Auracast) third-party control | Unsupported | No documented Win32/WinRT public API to manage broadcast streams |
 | Bluetooth Battery Property (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`) | Tested & Working | Read real levels via `CfgMgr32` container mapping: `Airdopes 161` = 50%, `BUDS 2` = 100%, `Realtek Speaker` = not reported |
-| Virtual Audio Endpoint (WaveRT / SysVAD) | Planned (Phase 6) | Deferred until user-mode engine completes extended testing and signing strategy is chosen |
+| Virtual Audio Endpoint (`RflAudioLinkVad.sys`, WaveRT) | Built, DCH-Verified & Test-Signed | Built with WDK `10.0.26100.6584` (KMDF 1.15, 73 KB); `infverif /v /u` valid, `Inf2Cat` 0 errors/0 warnings, SHA-256 test-signed; awaiting Test Signing + reboot to load on dev PC (EV/Partner Center signing for Secure Boot production) |
+| Virtual Endpoint Routing Mode (`IndependentSplit`) | Built & Ready | Auto-detects `RFL AudioLink` (or other virtual render endpoints such as VB-Cable) and hides capture sink from output checkboxes to prevent feedback |
 | Windows 10 x64 | Documented API (Untested) | `_WIN32_WINNT=0x0A00` targeted; endpoint loopback fallback implemented |
 
 ## Tested Development Environment

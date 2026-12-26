@@ -24,6 +24,9 @@ cmake_install.cmake
 *.dll
 *.exe
 *.obj
+*.sys
+*.cat
+*.cer
 *.tlog
 *.lastbuildstate
 *.log

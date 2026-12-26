@@ -1,9 +1,23 @@
 # Phase 6 — Virtual Audio Endpoint Design (WaveRT / SysVAD)
 
-## 1. Current Status
+## 1. Current Status (Updated 2026-12-26)
 
-- **WDK Installation Check (2026-12-26)**: Windows Driver Kit (`km` / `wdf` headers) is **not installed** on the development machine (`signtool.exe` and `traceview.exe` are present from Windows SDK `10.0.26100.0`).
-- **Decision**: Do **not** fabricate an unbuildable or unsigned kernel driver. User-mode Process Loopback Mirror Mode (`VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`) is already working on Windows 11 Build 26300 and remains the shipping default until kernel driver prerequisites (WDK + EV/attestation signing + test VM) are ready.
+- **WDK `10.0.26100.6584`**: Installed and verified (`km`, `wdf/kmdf/1.15`, `stampinf.exe`, `infverif.exe`, `Inf2Cat.exe`, `signtool.exe`, `devcon.exe`).
+- **Driver Build**: `src/driver/RflAudioLinkVad/` (customized speaker-only WaveRT driver derived from Microsoft's `SimpleAudioSample`, hardware ID `ROOT\RFLAudioLinkVirtualAudio`, friendly name **`RFL AudioLink`**, `g_DoNotCreateDataFiles = 1`, `g_DisableToneGenerator = 1`, DCH DriverStore `DIRID 13`, `PnpLockDown = 1`).
+- **Verification**:
+  - `RflAudioLinkVad.sys`: **73,216 bytes**, compiled & linked with KMDF 1.15 (0 errors).
+  - `RflAudioLinkVad.inf`: Passed `infverif /v /u` (**INF is VALID** — Universal DCH compliant).
+  - `rflaudiolinkvad.cat`: Passed `Inf2Cat /os:10_GE_X64` (**Errors: None, Warnings: None**).
+  - Test-signed (SHA-256) with local dev certificate `CN=RadianForgeLabs Test Signing (RFL AudioLink)` (`RflAudioLinkTest.cer`).
+- **App Integration**: **Virtual Endpoint (Full Sync)** mode is implemented and built in `RFL.AudioLink.App` (`IndependentSplit` + auto-detects `RFL AudioLink` / virtual endpoints, hides the capture sink from output checkboxes to prevent feedback).
+- **Load Status on Dev Laptop**: Secure Boot is `Off`, **Test Signing Mode is currently `OFF`**. No boot settings were modified and no unsigned driver was forced into Device Manager. To load and test locally:
+  1. Run `bcdedit /set testsigning on` in an elevated prompt and reboot once.
+  2. Run `.\scripts\install-driver-dev.ps1` as Administrator.
+  3. Open Windows Sound output (`Win + Ctrl + V`) and select **RFL AudioLink** (under `Output device`), then choose **Virtual Endpoint (Full Sync)** in `RFL AudioLink`.
+  4. Revert anytime with `.\scripts\uninstall-driver-dev.ps1` and `bcdedit /set testsigning off` (then reboot).
+- **Production Note**: For public Windows 11 users (especially with Secure Boot ON), submit `RflAudioLinkVad.inf` + `.sys` + `.cat` to Microsoft Partner Center Hardware Dashboard with an EV code-signing certificate for Attestation Signing.
+
+Note: Windows 11's built-in **Share audio >** row in Sound output is private to Microsoft LE Audio Quick Settings; third-party apps appear under **Output device** instead.
 
 ## 2. Why a Virtual Audio Endpoint Is Needed
 

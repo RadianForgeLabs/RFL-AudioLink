@@ -1,0 +1,17 @@
+#include <windows.h>
+#include <ntverp.h>
+
+#define VER_FILETYPE                VFT_DRV
+#define VER_FILESUBTYPE             VFT2_DRV_SOUND
+#define VER_FILEDESCRIPTION_STR     "RFL AudioLink Virtual Audio Driver (WaveRT)"
+#define VER_INTERNALNAME_STR        "RflAudioLinkVad.sys"
+#define VER_ORIGINALFILENAME_STR    "RflAudioLinkVad.sys"
+#undef VER_COMPANYNAME_STR
+#undef VER_PRODUCTNAME_STR
+#define VER_COMPANYNAME_STR         "RadianForgeLabs"
+#define VER_PRODUCTNAME_STR         "RFL AudioLink"
+
+#define VER_LEGALCOPYRIGHT_YEARS    "2026"
+#define VER_LEGALCOPYRIGHT_STR      "Copyright (C) RadianForgeLabs " VER_LEGALCOPYRIGHT_YEARS
+
+#include "common.ver"

@@ -14,7 +14,7 @@
 | T-010 | P6 | Implement `rfl_audio_engine.dll` C ABI + `rfl_audio_host.exe` secure Named Pipe IPC | Antigravity | Done | User-SID DACL; end-to-end IPC verification in progress |
 | T-011 | P6 | Implement `RFL.AudioLink.Contracts` (IPC client, DTOs, SQLite store) + xUnit tests | Antigravity | Done | 3/3 xUnit tests passing |
 | T-012 | P7 | Build & smoke-test `RFL.AudioLink.App` (WinUI 3 Fluent UI + tray + 4-slot UI) | Antigravity | Done | Launched cleanly, spawned host, created SQLite DB, 0 error events |
-| T-013 | P6 | Evaluate WaveRT / SysVAD virtual audio endpoint design & signing requirements | Antigravity | Done | Documented in `docs/VIRTUAL_AUDIO_ENDPOINT.md`; WDK not installed locally |
+| T-013 | P6 | Build, DCH-verify, and test-sign WaveRT driver (`RflAudioLinkVad.sys`) + Virtual Endpoint mode | Antigravity | In Progress | Built, `infverif` valid, `Inf2Cat` clean, SHA-256 test-signed, app mode built; awaiting Test Signing + reboot for live load test (`feat/virtual-audio-endpoint`) |
 | T-014 | P8 | Test 3 and 4 simultaneous BT devices & multiple USB BT adapters | Unassigned | Planned | Engine/IPC/UI verified for 4+ pipelines (`1→2→3→4→2`, 0 drops); awaiting 3rd & 4th paired BT headsets |
 | T-015 | P8 | Long-duration soak test and acoustic sync measurement | Antigravity | In Progress | 60.5 s dual-BT soak passed (0.09% avg CPU, 14.66 MB peak, 0 drops — see `docs/SOAK_REPORT_2026-12-26.md`); 60-min soak & acoustic test open |
 | T-016 | P8 | Installer packaging, lifecycle test, and Windows 10 verification | Antigravity | In Progress | Per-user Inno Setup 7 installer (`37.01 MB`) verified end-to-end (install/launch/uninstall exit 0) & portable ZIP (`53.23 MB`); Win10 testing open |

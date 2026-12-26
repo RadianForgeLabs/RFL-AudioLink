@@ -101,6 +101,13 @@ bool MultiOutputEngine::start(const EngineStartRequest& request, std::string& er
             ++skipped_default_count;
         }
 
+        // In IndependentSplit mode, never route the capture source back into itself (prevents feedback).
+        if (request.mode == rfl::audio::EngineMode::IndependentSplit &&
+            !request.capture_endpoint_id.empty() &&
+            _wcsicmp(sel.endpoint_id.c_str(), request.capture_endpoint_id.c_str()) == 0) {
+            continue;
+        }
+
         created.push_back(std::make_shared<OutputPipeline>(pcfg));
     }
 
@@ -110,7 +117,9 @@ bool MultiOutputEngine::start(const EngineStartRequest& request, std::string& er
     }
 
     if (skipped_default_count > 0) {
-        note = "Mirror mode: active Windows default endpoint plays directly via OS (skipped duplicate render to avoid echo). Positive delay compensation applies to secondary outputs; symmetric delay across all outputs requires a virtual audio endpoint (Phase 6).";
+        note = "Mirror mode: active Windows default endpoint plays directly via OS (skipped duplicate render to avoid echo). Positive delay compensation applies to secondary outputs; symmetric delay across all outputs requires selecting the RFL AudioLink Virtual Speaker.";
+    } else if (request.mode == rfl::audio::EngineMode::IndependentSplit && !request.capture_endpoint_id.empty()) {
+        note = "Virtual Endpoint mode: capturing system audio from the selected virtual endpoint and routing symmetrically to all selected outputs with independent delay compensation.";
     }
 
     {

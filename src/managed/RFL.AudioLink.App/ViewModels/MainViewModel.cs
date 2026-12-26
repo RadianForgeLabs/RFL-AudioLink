@@ -66,7 +66,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public partial string ErrorMessage { get; set; } = string.Empty;
 
     [ObservableProperty]
-    public partial int SelectedModeIndex { get; set; } // 0 = MirrorLoopback, 1 = TestTone
+    public partial int SelectedModeIndex { get; set; } // 0 = MirrorLoopback, 1 = TestTone, 2 = VirtualEndpoint
+
+    [ObservableProperty]
+    public partial string VirtualEndpointId { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string VirtualEndpointName { get; set; } = string.Empty;
 
     [ObservableProperty]
     public partial int SelectedThemeIndex { get; set; } // 0 = System, 1 = Light, 2 = Dark
@@ -121,7 +127,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _settings = _settingsRepo.LoadSettings();
             _profiles = _settingsRepo.LoadProfiles();
 
-            SelectedModeIndex = _settings.EngineMode == "TestTone" ? 1 : 0;
+            SelectedModeIndex = _settings.EngineMode switch
+            {
+                "TestTone" => 1,
+                "IndependentSplit" => 2,
+                _ => 0
+            };
             SelectedThemeIndex = _settings.ThemeMode switch
             {
                 "Light" => 1,
@@ -157,6 +168,40 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private AudioDeviceDto? FindVirtualCaptureEndpoint(IEnumerable<AudioDeviceDto> list)
+    {
+        return list.FirstOrDefault(d =>
+                   d.Transport == "Virtual" &&
+                   d.FriendlyName.Contains("RFL AudioLink", StringComparison.OrdinalIgnoreCase))
+               ?? list.FirstOrDefault(d =>
+                   d.Transport == "Virtual" &&
+                   d.FriendlyName.Contains("CABLE", StringComparison.OrdinalIgnoreCase))
+               ?? list.FirstOrDefault(d => d.Transport == "Virtual");
+    }
+
+    private List<AudioDeviceDto> FilterDisplayDevices(List<AudioDeviceDto> list)
+    {
+        var virt = FindVirtualCaptureEndpoint(list);
+        VirtualEndpointId = virt?.Id ?? string.Empty;
+        VirtualEndpointName = virt?.FriendlyName ?? string.Empty;
+
+        return list.Where(d =>
+        {
+            if (!ShowHandsFreeEndpoints && d.Transport == "BluetoothHandsFree")
+            {
+                return false;
+            }
+            // Hide the virtual capture sink from output checkboxes when using Virtual Endpoint mode
+            // (prevents accidental self-routing feedback loops).
+            if (SelectedModeIndex == 2 && virt is not null &&
+                string.Equals(d.Id, virt.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            return true;
+        }).ToList();
+    }
+
     [RelayCommand]
     private async Task RefreshDevicesAsync()
     {
@@ -164,9 +209,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var list = await _host.Client.ListDevicesAsync(activeOnly: true, probeClient3: true);
-            var filtered = ShowHandsFreeEndpoints
-                ? list
-                : list.Where(d => d.Transport != "BluetoothHandsFree").ToList();
+            var filtered = FilterDisplayDevices(list);
 
             var activeIds = filtered.Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -263,12 +306,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
         try
         {
-            string mode = SelectedModeIndex == 1 ? "TestTone" : "MirrorLoopback";
+            string mode = SelectedModeIndex switch
+            {
+                1 => "TestTone",
+                2 => "IndependentSplit",
+                _ => "MirrorLoopback"
+            };
+            string? captureId = null;
+            if (SelectedModeIndex == 2)
+            {
+                if (string.IsNullOrWhiteSpace(VirtualEndpointId))
+                {
+                    ErrorMessage = "No virtual audio output endpoint detected. Install RFL AudioLink Virtual Speaker (or switch to Mirror System Audio).";
+                    return;
+                }
+                captureId = VirtualEndpointId;
+            }
             var status = await _host.Client.StartAsync(
                 mode,
                 selected.Select(s => s.EndpointId),
                 TargetBufferMs,
-                EnableDriftCompensation);
+                EnableDriftCompensation,
+                captureId);
 
             // Push persisted per-device volume, mute, and delay immediately.
             foreach (var d in selected)
@@ -426,7 +485,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void PersistSettings()
     {
         if (_loadingSettings) return;
-        _settings.EngineMode = SelectedModeIndex == 1 ? "TestTone" : "MirrorLoopback";
+        _settings.EngineMode = SelectedModeIndex switch
+        {
+            1 => "TestTone",
+            2 => "IndependentSplit",
+            _ => "MirrorLoopback"
+        };
         _settings.ThemeMode = SelectedThemeIndex switch
         {
             1 => "Light",
@@ -508,7 +572,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    partial void OnSelectedModeIndexChanged(int value) => PersistSettings();
+    partial void OnSelectedModeIndexChanged(int value)
+    {
+        PersistSettings();
+        if (!_loadingSettings)
+        {
+            if (value == 2)
+            {
+                BannerMessage = string.IsNullOrWhiteSpace(VirtualEndpointId)
+                    ? "Virtual Endpoint mode: RFL AudioLink Virtual Speaker driver is not installed yet. Switch to Mirror System Audio or install the driver."
+                    : $"Virtual Endpoint ready — choose \"{VirtualEndpointName}\" in Windows Sound output (Win+Ctrl+V) to route all system audio with independent delay on every Bluetooth headset.";
+            }
+            else if (!IsRunning)
+            {
+                BannerMessage = string.Empty;
+            }
+            _ = RefreshDevicesAsync();
+        }
+    }
     partial void OnSelectedThemeIndexChanged(int value)
     {
         PersistSettings();
@@ -649,9 +730,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void MergeDevicesOnUi(List<AudioDeviceDto> list)
     {
-        var filtered = ShowHandsFreeEndpoints
-            ? list
-            : list.Where(d => d.Transport != "BluetoothHandsFree").ToList();
+        var filtered = FilterDisplayDevices(list);
         var ids = filtered.Select(d => d.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         for (int i = Devices.Count - 1; i >= 0; --i)
