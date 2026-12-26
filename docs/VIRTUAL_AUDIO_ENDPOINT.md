@@ -10,11 +10,12 @@
   - `rflaudiolinkvad.cat`: Passed `Inf2Cat /os:10_GE_X64` (**Errors: None, Warnings: None**).
   - Test-signed (SHA-256) with local dev certificate `CN=RadianForgeLabs Test Signing (RFL AudioLink)` (`RflAudioLinkTest.cer`).
 - **App Integration**: **Virtual Endpoint (Full Sync)** mode is implemented and built in `RFL.AudioLink.App` (`IndependentSplit` + auto-detects `RFL AudioLink` / virtual endpoints, hides the capture sink from output checkboxes to prevent feedback).
-- **Load Status on Dev Laptop**: Secure Boot is `Off`, **Test Signing Mode is currently `OFF`**. No boot settings were modified and no unsigned driver was forced into Device Manager. To load and test locally:
-  1. Run `bcdedit /set testsigning on` in an elevated prompt and reboot once.
-  2. Run `.\scripts\install-driver-dev.ps1` as Administrator.
-  3. Open Windows Sound output (`Win + Ctrl + V`) and select **RFL AudioLink** (under `Output device`), then choose **Virtual Endpoint (Full Sync)** in `RFL AudioLink`.
-  4. Revert anytime with `.\scripts\uninstall-driver-dev.ps1` and `bcdedit /set testsigning off` (then reboot).
+- **Load Status on Dev Laptop (Verified 2026-12-26)**: Installed cleanly via `.\scripts\install-driver-dev.ps1` with Test Signing Mode ON!
+  - PnP device: `ROOT\MEDIA\0000` (`Status: OK`, `FriendlyName: RFL AudioLink`).
+  - Sound output endpoint: **`Speakers (RFL AudioLink)`** (`SWD\MMDEVAPI\{0.0.0.00000000}.{96970AB6-1BFD-43C4-8024-4C21FC8FC9B6}`, visible and selectable in Windows 11 `Win + Ctrl + V`).
+  - Verified no fake microphone endpoint created and `C:\DriverData\Audio_Samples` does not exist.
+  - Verified live end-to-end routing (`play-tone` → `Speakers (RFL AudioLink)` → `split` → `Airdopes 161` + `BUDS 2`): `peak=0.06` on both Bluetooth headsets, **0 underruns, 0 drops, 0.19% avg CPU, 13.67 MB RSS**, **0 default-mirror skipped** ([VIRTUAL_ENDPOINT_TEST_2026-12-26.md](VIRTUAL_ENDPOINT_TEST_2026-12-26.md)).
+  - To revert anytime: `.\scripts\uninstall-driver-dev.ps1` and `bcdedit /set testsigning off` (then reboot).
 - **Production Note**: For public Windows 11 users (especially with Secure Boot ON), submit `RflAudioLinkVad.inf` + `.sys` + `.cat` to Microsoft Partner Center Hardware Dashboard with an EV code-signing certificate for Attestation Signing.
 
 Note: Windows 11's built-in **Share audio >** row in Sound output is private to Microsoft LE Audio Quick Settings; third-party apps appear under **Output device** instead.

@@ -158,6 +158,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ErrorMessage = string.Empty;
             StatusHeadline = "Ready — Select 2 to 4 audio outputs (up to 8 max)";
             await RefreshDevicesAsync();
+            // Auto-select Virtual Endpoint (Full Sync) if the RFL AudioLink virtual speaker is currently
+            // the active Windows default output device so users get symmetric multi-BT routing in one click.
+            if (SelectedModeIndex == 0 && !string.IsNullOrWhiteSpace(VirtualEndpointId))
+            {
+                var all = await _host.Client.ListDevicesAsync(activeOnly: true, probeClient3: false);
+                var virt = all.FirstOrDefault(d => string.Equals(d.Id, VirtualEndpointId, StringComparison.OrdinalIgnoreCase));
+                if (virt is { IsDefaultMultimedia: true } or { IsDefaultConsole: true })
+                {
+                    SelectedModeIndex = 2;
+                }
+            }
             StartPollingLoop();
         }
         catch (Exception ex)
@@ -705,7 +716,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         BannerMessage = status.Note;
         if (status.IsRunning)
         {
-            string source = status.Mode == "TestTone" ? "Test Chime (-24 dBFS)" : status.CaptureKind;
+            string source = status.Mode switch
+            {
+                "TestTone" => "Test Chime (-24 dBFS)",
+                "IndependentSplit" => !string.IsNullOrWhiteSpace(VirtualEndpointName) ? $"Virtual: {VirtualEndpointName}" : "Virtual Endpoint",
+                _ => status.CaptureKind
+            };
             CaptureInfoLine = $"{source}  •  {status.EngineSampleRate / 1000.0:0.#} kHz  •  Frames {status.CaptureFrames:N0}";
             int streaming = status.Outputs.Count(o => o.State == "Running");
             int direct = status.Outputs.Count(o => o.State == "SkippedDefaultMirror");

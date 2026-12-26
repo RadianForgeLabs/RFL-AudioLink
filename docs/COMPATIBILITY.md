@@ -26,8 +26,8 @@ Status legend:
 | Bluetooth LE Audio (unicast / LC3) via Core Audio endpoint | Documented API (Untested) | Realtek BT LE Audio Driver `2.0.12.0` present on dev machine; no LE Audio headset paired yet |
 | Bluetooth LE Audio Broadcast (Auracast) third-party control | Unsupported | No documented Win32/WinRT public API to manage broadcast streams |
 | Bluetooth Battery Property (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`) | Tested & Working | Read real levels via `CfgMgr32` container mapping: `Airdopes 161` = 50%, `BUDS 2` = 100%, `Realtek Speaker` = not reported |
-| Virtual Audio Endpoint (`RflAudioLinkVad.sys`, WaveRT) | Built, DCH-Verified & Test-Signed | Built with WDK `10.0.26100.6584` (KMDF 1.15, 73 KB); `infverif /v /u` valid, `Inf2Cat` 0 errors/0 warnings, SHA-256 test-signed; awaiting Test Signing + reboot to load on dev PC (EV/Partner Center signing for Secure Boot production) |
-| Virtual Endpoint Routing Mode (`IndependentSplit`) | Built & Ready | Auto-detects `RFL AudioLink` (or other virtual render endpoints such as VB-Cable) and hides capture sink from output checkboxes to prevent feedback |
+| Virtual Audio Endpoint (`RflAudioLinkVad.sys`, WaveRT) | Tested & Working | Installed & verified live on Win11 Build 26300 (Test Signing mode): appears as **`Speakers (RFL AudioLink)`** in Sound output (`Win+Ctrl+V`), no fake mic, zero WAV disk writes; EV/Partner Center attestation signing required for Secure Boot production PCs |
+| Virtual Endpoint Routing Mode (`IndependentSplit`) | Tested & Working | Verified end-to-end (`Speakers (RFL AudioLink)` → `Airdopes 161` + `BUDS 2`): exact `peak=0.06` signal passthrough on both headsets, 0 underruns, 0 drops, 0.19% avg CPU, 13.67 MB RSS, **0 skipped default devices** ([report](VIRTUAL_ENDPOINT_TEST_2026-12-26.md)) |
 | Windows 10 x64 | Documented API (Untested) | `_WIN32_WINNT=0x0A00` targeted; endpoint loopback fallback implemented |
 
 ## Tested Development Environment
@@ -50,6 +50,7 @@ Status legend:
 | Fault Isolation (`play-tone`) | BUDS 2 + invalid ID (`0x80070490`) | 4 s | 0.0–0.4% | 13.4 MB | 0 (BUDS 2) | 0 (BUDS 2) | Pass |
 | WinUI 3 App Launch Smoke Test | `RFL.AudioLink.App.exe` + child `rfl_audio_host.exe` | 4 s | — | 183.9 MB (UI) | — | — | Pass (0 error events) |
 | 60 s Dual BT Soak ([report](SOAK_REPORT_2026-12-26.md)) | Airdopes 161 (44.1 kHz) + BUDS 2 (48 kHz) | 60.5 s | avg 0.09%, max 0.98% | 14.66 MB peak (flat from t=2s) | 0 / 0 | 0 / 0 | Pass (`-100.6 / +144.4 ppm`, 0 reprimes/reconnects) |
+| Virtual Speaker End-to-End ([report](VIRTUAL_ENDPOINT_TEST_2026-12-26.md)) | `Speakers (RFL AudioLink)` → Airdopes 161 + BUDS 2 | 7.1 s | avg 0.19%, max 0.58% | 13.67 MB peak | 0 / 0 | 0 / 0 | Pass (`peak=0.06` both headsets, 0 skipped) |
 | Native C ABI Test (`rfl_audio_engine.dll`) | `rfl_audio_engine_capi_tests` via CTest | 0.26 s | — | — | — | — | Pass (create/list/status/mute/error/destroy) |
 | Per-User Installer Lifecycle (Inno Setup 7) | Silent install → launch → silent uninstall | 13 s | — | — | — | — | Pass (exit 0/0, 0 error events, clean folder/shortcut removal) |
 
