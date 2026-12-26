@@ -2,44 +2,60 @@ using System.Runtime.InteropServices;
 
 namespace RFL.AudioLink.App.Services;
 
-// Lightweight Win32 Shell_NotifyIconW system tray integration with zero external dependencies.
+// Lightweight Win32 Shell_NotifyIconW system tray integration + global Alt+R hotkey
+// + Explorer restart recovery + single-instance wake message.
 public sealed class TrayIconService : IDisposable
 {
+    public const string ShowWindowMessageName = "RFL.AudioLink.ShowWindow";
+
     private const uint WmUser = 0x0400;
     private const uint WmTrayIcon = WmUser + 42;
+    private const uint WmHotKey = 0x0312;
     private const uint WmLButtonUp = 0x0202;
     private const uint WmLButtonDblClk = 0x0203;
     private const uint WmRButtonUp = 0x0205;
+
     private const uint NimAdd = 0x00000000;
     private const uint NimModify = 0x00000001;
     private const uint NimDelete = 0x00000002;
     private const uint NifMessage = 0x00000001;
     private const uint NifIcon = 0x00000002;
     private const uint NifTip = 0x00000004;
+
     private const uint MfString = 0x00000000;
     private const uint MfGrayed = 0x00000001;
     private const uint MfSeparator = 0x00000800;
     private const uint MfChecked = 0x00000008;
     private const uint TpmReturnCmd = 0x0100;
     private const uint TpmRightButton = 0x0002;
+
     private const uint CmdOpen = 1001;
     private const uint CmdMute = 1002;
     private const uint CmdExit = 1003;
+
+    private const int HotkeyId = 0x5246; // 'RF'
+    private const uint ModAlt = 0x0001;
+    private const uint ModNoRepeat = 0x4000;
+    private const uint VkR = 0x52;
 
     private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
     private readonly nint _ownerHwnd;
     private readonly Action _onOpen;
+    private readonly Action _onTogglePopup;
     private readonly Action _onToggleMute;
     private readonly Action _onExit;
     private readonly Func<string> _statusTextProvider;
     private readonly Func<bool> _isMutedProvider;
     private readonly WndProcDelegate _wndProc;
+    private readonly uint _wmTaskbarCreated;
+    private readonly uint _wmShowWindow;
 
     private nint _prevWndProc;
     private nint _iconHandle;
     private bool _ownsIcon;
     private bool _added;
+    private bool _hotkeyRegistered;
     private bool _disposed;
 
     public TrayIconService(
@@ -47,6 +63,7 @@ public sealed class TrayIconService : IDisposable
         Func<string> statusTextProvider,
         Func<bool> isMutedProvider,
         Action onOpen,
+        Action onTogglePopup,
         Action onToggleMute,
         Action onExit)
     {
@@ -54,9 +71,13 @@ public sealed class TrayIconService : IDisposable
         _statusTextProvider = statusTextProvider;
         _isMutedProvider = isMutedProvider;
         _onOpen = onOpen;
+        _onTogglePopup = onTogglePopup;
         _onToggleMute = onToggleMute;
         _onExit = onExit;
         _wndProc = WindowProc;
+
+        _wmTaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+        _wmShowWindow = RegisterWindowMessageW(ShowWindowMessageName);
 
         string iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "rfl-audiolink.ico");
         if (File.Exists(iconPath))
@@ -68,16 +89,27 @@ public sealed class TrayIconService : IDisposable
         {
             _iconHandle = LoadIconW(0, 32512); // IDI_APPLICATION fallback icon
         }
+
         _prevWndProc = SetWindowLongPtrW(_ownerHwnd, -4, Marshal.GetFunctionPointerForDelegate(_wndProc));
 
-        var data = CreateNotifyData("RFL AudioLink — Idle");
+        AddTrayIcon("RFL AudioLink — Press Alt+R to open");
+        _hotkeyRegistered = RegisterHotKey(_ownerHwnd, HotkeyId, ModAlt | ModNoRepeat, VkR);
+    }
+
+    public bool IsHotkeyRegistered => _hotkeyRegistered;
+    public bool IsTrayIconAdded => _added;
+
+    private void AddTrayIcon(string tip)
+    {
+        var data = CreateNotifyData(tip);
         _added = Shell_NotifyIconW(NimAdd, ref data);
     }
 
     public void UpdateTooltip(string tooltip)
     {
         if (!_added || _disposed) return;
-        var data = CreateNotifyData(tooltip.Length > 120 ? tooltip[..120] : tooltip);
+        string full = tooltip.Contains("Alt+R", StringComparison.Ordinal) ? tooltip : $"{tooltip} (Alt+R)";
+        var data = CreateNotifyData(full.Length > 120 ? full[..120] : full);
         Shell_NotifyIconW(NimModify, ref data);
     }
 
@@ -94,12 +126,30 @@ public sealed class TrayIconService : IDisposable
 
     private nint WindowProc(nint hWnd, uint msg, nint wParam, nint lParam)
     {
+        if (msg == WmHotKey && wParam.ToInt32() == HotkeyId)
+        {
+            _onTogglePopup();
+            return 0;
+        }
+
+        if (_wmShowWindow != 0 && msg == _wmShowWindow)
+        {
+            _onOpen();
+            return 0;
+        }
+
+        if (_wmTaskbarCreated != 0 && msg == _wmTaskbarCreated)
+        {
+            AddTrayIcon(_statusTextProvider());
+            return 0;
+        }
+
         if (msg == WmTrayIcon)
         {
             uint mouseMsg = (uint)(lParam.ToInt64() & 0xFFFF);
             if (mouseMsg is WmLButtonUp or WmLButtonDblClk)
             {
-                _onOpen();
+                _onTogglePopup();
                 return 0;
             }
             if (mouseMsg == WmRButtonUp)
@@ -122,7 +172,7 @@ public sealed class TrayIconService : IDisposable
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
             bool muted = _isMutedProvider();
             AppendMenuW(menu, MfString | (muted ? MfChecked : 0), CmdMute, muted ? "Unmute Master" : "Quick Mute");
-            AppendMenuW(menu, MfString, CmdOpen, "Open RFL AudioLink");
+            AppendMenuW(menu, MfString, CmdOpen, _hotkeyRegistered ? "Open / Hide  (Alt+R)" : "Open / Hide");
             AppendMenuW(menu, MfSeparator, 0, string.Empty);
             AppendMenuW(menu, MfString, CmdExit, "Exit");
 
@@ -142,10 +192,24 @@ public sealed class TrayIconService : IDisposable
         }
     }
 
+    public static void BroadcastShowExistingInstance()
+    {
+        uint msg = RegisterWindowMessageW(ShowWindowMessageName);
+        if (msg != 0)
+        {
+            PostMessageW(0xFFFF /* HWND_BROADCAST */, msg, 0, 0);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        if (_hotkeyRegistered && _ownerHwnd != 0)
+        {
+            UnregisterHotKey(_ownerHwnd, HotkeyId);
+            _hotkeyRegistered = false;
+        }
         if (_added)
         {
             var data = CreateNotifyData(string.Empty);
@@ -202,6 +266,18 @@ public sealed class TrayIconService : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint CallWindowProcW(nint lpPrevWndFunc, nint hWnd, uint Msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint RegisterWindowMessageW(string lpString);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(nint hWnd, uint Msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(nint hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(nint hWnd, int id);
 
     [DllImport("user32.dll")]
     private static extern nint CreatePopupMenu();

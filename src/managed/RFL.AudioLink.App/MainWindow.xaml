@@ -50,6 +50,10 @@
                         <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind ViewModel.OutputSlotSummary, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         </Border>
+                        <Border Background="{ThemeResource SubtleFillColorTertiaryBrush}" CornerRadius="6" Padding="8,2" VerticalAlignment="Center"
+                                ToolTipService.ToolTip="Global hotkey to open or hide RFL AudioLink from anywhere">
+                            <TextBlock Text="{x:Bind ViewModel.HotkeyLabel, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                        </Border>
                     </StackPanel>
                     <TextBlock Text="{x:Bind ViewModel.StatusHeadline, Mode=OneWay}"
                                Style="{ThemeResource BodyTextBlockStyle}"

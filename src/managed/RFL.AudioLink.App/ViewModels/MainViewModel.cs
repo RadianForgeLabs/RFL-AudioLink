@@ -95,6 +95,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial string DiagnosticStatus { get; set; } = string.Empty;
 
+    [ObservableProperty]
+    public partial string HotkeyLabel { get; set; } = "Alt+R";
+
     public string PrimaryButtonText => IsRunning ? "Stop Streaming" : "Start Multi-Audio";
     public string PrimaryButtonGlyph => IsRunning ? "\uE71A" : "\uE768";
     public string MasterMuteLabel => IsMasterMuted ? "Unmute" : "Mute All";
