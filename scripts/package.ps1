@@ -1,0 +1,77 @@
+param(
+    [ValidateSet("Debug", "Release")]
+    [string]$Configuration = "Release",
+    [string]$Version = "0.1.0",
+    [switch]$SkipBuild
+)
+
+$ErrorActionPreference = "Stop"
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+$Preset = if ($Configuration -eq "Debug") { "x64-debug" } else { "x64-release" }
+$NativeBin = Join-Path $RepoRoot "build\$Preset\bin"
+$AppOut = Join-Path $RepoRoot "src\managed\RFL.AudioLink.App\bin\x64\$Configuration\net10.0-windows10.0.26100.0\win-x64"
+$ArtifactsDir = Join-Path $RepoRoot "artifacts"
+$StagingDir = Join-Path $ArtifactsDir "staging"
+$ZipPath = Join-Path $ArtifactsDir "RFL-AudioLink-$Version-win-x64-portable.zip"
+
+Push-Location $RepoRoot
+try {
+    if (-not $SkipBuild) {
+        & (Join-Path $PSScriptRoot "build.ps1") -Configuration $Configuration -RunTests
+        if ($LASTEXITCODE -ne 0) { throw "Build or tests failed." }
+    }
+
+    if (Test-Path $StagingDir) {
+        Remove-Item $StagingDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $StagingDir -Force | Out-Null
+
+    Write-Host "==> Staging RFL AudioLink v$Version ($Configuration)..." -ForegroundColor Cyan
+    Copy-Item "$AppOut\*" -Destination $StagingDir -Recurse -Force
+    Copy-Item (Join-Path $NativeBin "rfl_audio_host.exe") -Destination $StagingDir -Force
+    Copy-Item (Join-Path $NativeBin "rfl_audio_engine.dll") -Destination $StagingDir -Force
+    Copy-Item (Join-Path $NativeBin "rfl_audiolink_cli.exe") -Destination $StagingDir -Force
+
+    @"
+RFL AudioLink v$Version (Windows 11 x64)
+RadianForgeLabs
+
+Quick Start:
+1. Pair and connect 2 to 4 Bluetooth headphones/speakers in Windows Settings.
+2. Launch RFL.AudioLink.App.exe (no administrator rights required).
+3. Select your desired outputs and click "Start Multi-Audio":
+   - "Test Chime (-24 dBFS)": sends a gentle chime to all selected devices so you can verify connectivity and tune Delay Compensation.
+   - "Mirror System Audio": routes system audio to secondary Bluetooth outputs (your Windows default device plays directly via OS to avoid echo).
+4. Optional diagnostics CLI:
+   rfl_audiolink_cli.exe list
+   rfl_audiolink_cli.exe play-tone --bt-only --seconds 15 --db -28 --report report.md
+
+Settings are stored in:
+%LocalAppData%\RadianForgeLabs\RFLAudioLink\settings.db
+"@ | Set-Content -Path (Join-Path $StagingDir "README.txt") -Encoding UTF8
+
+    if (Test-Path $ZipPath) {
+        Remove-Item $ZipPath -Force
+    }
+    Write-Host "==> Creating portable archive: $ZipPath" -ForegroundColor Cyan
+    Compress-Archive -Path "$StagingDir\*" -DestinationPath $ZipPath -CompressionLevel Optimal
+
+    $iscc = Get-Command "iscc" -ErrorAction SilentlyContinue
+    if (-not $iscc -and (Test-Path "C:\Program_Files\Inno Setup 7\ISCC.exe")) {
+        $iscc = Get-Item "C:\Program_Files\Inno Setup 7\ISCC.exe"
+    }
+    if ($iscc) {
+        $isccPath = if ($iscc.Source) { $iscc.Source } else { $iscc.FullName }
+        Write-Host "==> Building Inno Setup per-user installer..." -ForegroundColor Cyan
+        & $isccPath (Join-Path $RepoRoot "installer\RFL-AudioLink.iss")
+        if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+    } else {
+        Write-Warning "Inno Setup (ISCC.exe) not found; portable ZIP created only."
+    }
+
+    Write-Host "==> Packaging complete:" -ForegroundColor Green
+    Get-ChildItem $ArtifactsDir -File | Select-Object Name, @{N='SizeMB';E={[math]::Round($_.Length / 1MB, 2)}} | Format-Table -AutoSize
+}
+finally {
+    Pop-Location
+}

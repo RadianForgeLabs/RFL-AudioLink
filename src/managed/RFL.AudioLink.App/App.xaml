@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application
+    x:Class="RFL.AudioLink.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+            <SolidColorBrush x:Key="RflAccentBrush" Color="#0078D4" />
+            <SolidColorBrush x:Key="RflSuccessBrush" Color="#107C10" />
+            <SolidColorBrush x:Key="RflWarningBrush" Color="#CA5010" />
+            <SolidColorBrush x:Key="RflErrorBrush" Color="#C50F1F" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

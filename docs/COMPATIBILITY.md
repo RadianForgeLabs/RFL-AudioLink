@@ -1,0 +1,59 @@
+# Hardware & API Compatibility Matrix
+
+Status legend:
+- **Tested & Working**: Verified directly on real hardware during this development cycle.
+- **Documented API (Untested)**: Implemented using documented Windows APIs; awaiting hardware to test.
+- **Partially Supported**: Works with documented limitations.
+- **Unsupported**: Not exposed by Windows public APIs or hardware.
+
+## Platform & API Capabilities
+
+| Capability / API | Status | Measured / Verified Notes |
+|---|---|---|
+| Windows 11 x64 Core Audio (`IMMDeviceEnumerator`, `IAudioClient`) | Tested & Working | Verified on Windows 11 Pro Build 26300; enumerates active & inactive endpoints cleanly |
+| `IAudioClient3::GetSharedModeEnginePeriod` (probe) | Tested & Working | Reports `yes` (10.00 ms period) on Airdopes 161, BUDS 2, and Realtek Speaker |
+| `IAudioClient3::InitializeSharedAudioStream` (render) | Documented API (Untested) | Implemented with `--client3` opt-in; default uses `IAudioClient` for broadest BT compatibility |
+| `IAudioClient3` + `AUDCLNT_STREAMFLAGS_LOOPBACK` | Unsupported | Returns `AUDCLNT_E_INVALID_STREAM_FLAG` per Microsoft docs; engine uses `IAudioClient::Initialize` |
+| Process Loopback (`VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK`) | Tested & Working | Activated cleanly on Win11 Build 26300; captured 191,520 frames in 4 s at 0.0–0.2% CPU |
+| Windows 11 "Shared Audio" programmatic control API | Unsupported | End-user Quick Settings feature only; no public third-party API |
+| Bluetooth Classic A2DP simultaneous dual output | Tested & Working | `Airdopes 161` (44.1 kHz) + `BUDS 2` (48 kHz) streamed simultaneously: 0 underruns, 0 drops, 0.0–0.2% CPU, 13.9 MB RAM |
+| 3-device simultaneous output (2 BT + 1 Integrated) | Tested & Working | `Airdopes 161` + `BUDS 2` + `Speaker (Realtek(R) Audio)` streamed simultaneously at 0.0–0.2% CPU, 15.0 MB RAM; Realtek speaker had 1.8 s wake-up delay (initial startup drops, then stable with 0 ongoing drops) |
+| Bluetooth Classic A2DP 3- and 4-device simultaneous output | Documented API (Untested) | Engine/IPC/UI architected & verified for 4+ concurrent pipelines (up to 8 max); awaiting 3rd & 4th paired Bluetooth A2DP headsets to test over-the-air coexistence on RTL8852BE-VT |
+| 4-pipeline scaling & hot add/remove (`1→2→3→4→2`) | Tested & Working | Hot-added `BUDS 2`, `Realtek Speaker`, and 4th slot while streaming; 0 underruns and 0 drops across all 4 pipelines at 0.0–0.4% CPU, 16.3 MB RAM |
+| WinUI 3 Desktop App (`RFL.AudioLink.App.exe`) launch | Tested & Working | Launched cleanly on Win11 Build 26300; spawned `rfl_audio_host.exe`, created SQLite `settings.db`, 0 Application error events, 183.9 MB RSS |
+| Fault isolation & reconnect backoff | Tested & Working | Missing endpoint (`0x80070490`) entered `Reconnecting` backoff while `BUDS 2` continued streaming with 0 underruns and 0 drops |
+| Mirror mode default-endpoint echo guard | Tested & Working | Correctly flagged `BUDS 2` (`SkippedDefaultMirror`) while streaming `Airdopes 161` via Process Loopback |
+| Bluetooth LE Audio (unicast / LC3) via Core Audio endpoint | Documented API (Untested) | Realtek BT LE Audio Driver `2.0.12.0` present on dev machine; no LE Audio headset paired yet |
+| Bluetooth LE Audio Broadcast (Auracast) third-party control | Unsupported | No documented Win32/WinRT public API to manage broadcast streams |
+| Bluetooth Battery Property (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`) | Tested & Working | Read real levels via `CfgMgr32` container mapping: `Airdopes 161` = 50%, `BUDS 2` = 100%, `Realtek Speaker` = not reported |
+| Virtual Audio Endpoint (WaveRT / SysVAD) | Planned (Phase 6) | Deferred until user-mode engine completes extended testing and signing strategy is chosen |
+| Windows 10 x64 | Documented API (Untested) | `_WIN32_WINNT=0x0A00` targeted; endpoint loopback fallback implemented |
+
+## Tested Development Environment
+
+- **OS**: Microsoft Windows 11 Pro, Version 10.0.26300 (64-bit)
+- **CPU**: 13th Gen Intel Core i3-1315U (6 cores / 8 logical processors)
+- **RAM**: 8 GB (8,216,444,928 bytes)
+- **Bluetooth Adapter**: Realtek Wireless Bluetooth Adapter (`USB\VID_0BDA&PID_B86A`, Driver `246.4047.2605.1803`, Realtek RTL8852BE-VT hardware)
+- **LE Audio Driver Present**: Realtek Bluetooth LE Audio Driver `2.0.12.0`
+
+## Measured Test Results (Release x64, 2026-12-26)
+
+| Scenario | Endpoints | Duration | CPU | RSS | Underruns | Ongoing Drops | Result |
+|---|---|---|---|---|---|---|---|
+| Dual BT A2DP (`play-tone`) | Airdopes 161 (44.1 kHz) + BUDS 2 (48 kHz) | 15 s | 0.0–0.4% | 14.7 MB (flat) | 0 / 0 | 0 / 0 | Pass (`drift -13.2 / +5.6 ppm`) |
+| 4-Pipeline Scaling (`play-tone`) | Airdopes 161 + BUDS 2 + Realtek Speaker + Slot 4 (`0x80070490`) | 5 s | 0.0–0.4% | 16.3 MB | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | Pass (zero stale drops after gate fix) |
+| Dynamic Hot Add/Remove (`IPC`) | `1 → 2 → 3 → 4 → 2` live while streaming | ~5 s | — | — | 0 all | 0 all | Pass |
+| 3-Device (`play-tone`, pre-gate baseline) | Airdopes 161 + BUDS 2 + Realtek Speaker | 5 s | 0.0–0.2% | 15.0 MB | 0 / 0 / 0 | 0 / 0 / 0 after wake-up | Pass |
+| Mirror Loopback (`mirror`) | ProcessLoopback -> Airdopes 161 (BUDS 2 skipped default) | 4 s | 0.0–0.2% | 14.2 MB | 0 | 0 | Pass |
+| Fault Isolation (`play-tone`) | BUDS 2 + invalid ID (`0x80070490`) | 4 s | 0.0–0.4% | 13.4 MB | 0 (BUDS 2) | 0 (BUDS 2) | Pass |
+| WinUI 3 App Launch Smoke Test | `RFL.AudioLink.App.exe` + child `rfl_audio_host.exe` | 4 s | — | 183.9 MB (UI) | — | — | Pass (0 error events) |
+| 60 s Dual BT Soak ([report](SOAK_REPORT_2026-12-26.md)) | Airdopes 161 (44.1 kHz) + BUDS 2 (48 kHz) | 60.5 s | avg 0.09%, max 0.98% | 14.66 MB peak (flat from t=2s) | 0 / 0 | 0 / 0 | Pass (`-100.6 / +144.4 ppm`, 0 reprimes/reconnects) |
+| Native C ABI Test (`rfl_audio_engine.dll`) | `rfl_audio_engine_capi_tests` via CTest | 0.26 s | — | — | — | — | Pass (create/list/status/mute/error/destroy) |
+| Per-User Installer Lifecycle (Inno Setup 7) | Silent install → launch → silent uninstall | 13 s | — | — | — | — | Pass (exit 0/0, 0 error events, clean folder/shortcut removal) |
+
+## Known Limitations
+
+1. **Per-device wireless A2DP latency**: Windows `IAudioClient::GetStreamLatency` returned `0.00 ms` on these shared-mode Bluetooth endpoints, so true over-the-air codec latency must be tuned with the manual delay slider (0–500 ms in UI, 0–1000 ms in engine).
+2. **Mirror mode symmetry**: Without a virtual audio endpoint (Phase 6 WaveRT/SysVAD driver), the existing Windows default device plays directly via the OS and cannot be delayed—only secondary outputs can be delayed/adjusted.
+3. **Physical acoustic confirmation**: Automated tests verify frame flow, clocks, underruns, drops, drift correction, and error isolation. Physical listening checks for A/V sync, Bluetooth interference, and 3rd-headset coexistence remain manual QA items.

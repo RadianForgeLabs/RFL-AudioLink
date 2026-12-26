@@ -1,0 +1,457 @@
+#include "rfl/win/multi_output_engine.hpp"
+#include "rfl/win/com_scope.hpp"
+
+#include <Windows.h>
+#include <mmdeviceapi.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstring>
+#include <thread>
+
+namespace rfl::win {
+
+MultiOutputEngine::MultiOutputEngine() {
+    enumerator_.start_monitoring([this](const DeviceChangeEvent& ev) {
+        handle_device_change(ev);
+    });
+}
+
+MultiOutputEngine::~MultiOutputEngine() {
+    stop();
+    enumerator_.stop_monitoring();
+}
+
+std::vector<rfl::audio::DeviceEndpointInfo> MultiOutputEngine::list_devices(bool active_only, bool probe_client3) const {
+    return enumerator_.enumerate_render_endpoints(active_only, probe_client3);
+}
+
+bool MultiOutputEngine::start(const EngineStartRequest& request, std::string& error_out) {
+    stop();
+
+    if (request.outputs.empty()) {
+        error_out = "At least one output endpoint must be selected.";
+        return false;
+    }
+    if (request.outputs.size() > kMaxOutputs) {
+        error_out = "Too many outputs selected (maximum is " + std::to_string(kMaxOutputs) + ").";
+        return false;
+    }
+
+    const std::wstring default_id = enumerator_.get_default_render_endpoint_id();
+    const uint32_t engine_sr = 48000;
+    const uint16_t engine_ch = 2;
+
+    engine_sample_rate_.store(engine_sr, std::memory_order_relaxed);
+    engine_channels_.store(engine_ch, std::memory_order_relaxed);
+    prefer_client3_.store(request.prefer_audio_client3, std::memory_order_relaxed);
+    mode_.store(request.mode, std::memory_order_release);
+    current_sync_config_ = request.sync_config;
+    generated_frames_.store(0, std::memory_order_relaxed);
+    mute_scratch_.assign(engine_sr / 2 * engine_ch, 0.0f);
+    capture_fifo_.assign(engine_sr * engine_ch, 0.0f);
+    capture_resampled_.assign(engine_sr * engine_ch, 0.0f);
+    capture_fifo_frames_ = 0;
+    last_capture_sr_ = 0;
+    capture_resampler_.configure(engine_ch, 1.0);
+
+    std::string note;
+    const auto all_devices = enumerator_.enumerate_render_endpoints(false, false);
+
+    auto find_meta = [&](const std::wstring& id) -> const rfl::audio::DeviceEndpointInfo* {
+        for (const auto& d : all_devices) {
+            if (_wcsicmp(d.id.c_str(), id.c_str()) == 0) {
+                return &d;
+            }
+        }
+        return nullptr;
+    };
+
+    std::vector<std::shared_ptr<OutputPipeline>> created;
+    created.reserve(request.outputs.size());
+
+    uint32_t skipped_default_count = 0;
+    for (const auto& sel : request.outputs) {
+        if (sel.endpoint_id.empty()) {
+            continue;
+        }
+        OutputPipelineConfig pcfg{};
+        pcfg.endpoint_id = sel.endpoint_id;
+        pcfg.input_sample_rate = engine_sr;
+        pcfg.input_channels = engine_ch;
+        pcfg.initial_volume = sel.volume;
+        pcfg.initial_muted = sel.muted;
+        pcfg.initial_delay_ms = sel.manual_delay_ms;
+        pcfg.prefer_audio_client3 = request.prefer_audio_client3;
+        pcfg.sync_config = request.sync_config;
+
+        if (const auto* meta = find_meta(sel.endpoint_id)) {
+            pcfg.friendly_name = meta->friendly_name;
+            pcfg.transport = meta->transport;
+        } else {
+            pcfg.friendly_name = sel.endpoint_id;
+        }
+
+        // In MirrorLoopback mode, Windows already routes system audio directly to the default endpoint.
+        // Skipping duplicate rendering prevents echo/double-playback on the default headset.
+        if (request.mode == rfl::audio::EngineMode::MirrorLoopback &&
+            !default_id.empty() &&
+            _wcsicmp(sel.endpoint_id.c_str(), default_id.c_str()) == 0) {
+            pcfg.skip_render_for_default_mirror = true;
+            ++skipped_default_count;
+        }
+
+        created.push_back(std::make_shared<OutputPipeline>(pcfg));
+    }
+
+    if (created.empty()) {
+        error_out = "No valid output endpoint IDs provided.";
+        return false;
+    }
+
+    if (skipped_default_count > 0) {
+        note = "Mirror mode: active Windows default endpoint plays directly via OS (skipped duplicate render to avoid echo). Positive delay compensation applies to secondary outputs; symmetric delay across all outputs requires a virtual audio endpoint (Phase 6).";
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(meta_mutex_);
+        active_default_endpoint_id_ = default_id;
+        status_note_ = note;
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        pipelines_ = created;
+    }
+
+    for (auto& p : created) {
+        p->start();
+    }
+
+    running_.store(true, std::memory_order_release);
+
+    if (request.mode == rfl::audio::EngineMode::TestTone) {
+        stop_generator_.store(false, std::memory_order_release);
+        generator_thread_ = std::thread(
+            &MultiOutputEngine::generator_loop,
+            this,
+            request.test_signal,
+            request.test_frequency_hz,
+            request.test_level_dbfs);
+    } else {
+        const CaptureSourceKind preferred =
+            (request.mode == rfl::audio::EngineMode::MirrorLoopback && request.prefer_process_loopback)
+                ? CaptureSourceKind::ProcessExcludeLoopback
+                : CaptureSourceKind::EndpointLoopback;
+
+        const bool started = capture_.start(
+            preferred,
+            request.capture_endpoint_id,
+            engine_sr,
+            engine_ch,
+            [this](const float* data, size_t frames, const rfl::audio::AudioFormat& fmt) {
+                const uint32_t target_sr = engine_sample_rate_.load(std::memory_order_relaxed);
+                const uint16_t target_ch = engine_channels_.load(std::memory_order_relaxed);
+                if (fmt.channels != target_ch || frames == 0 || data == nullptr) {
+                    return;
+                }
+                if (fmt.sample_rate == target_sr) {
+                    push_to_outputs(data, frames);
+                    return;
+                }
+                // Resample endpoint-loopback fallback streams (e.g., 44.1 kHz or 96 kHz -> 48 kHz engine bus).
+                if (last_capture_sr_ != fmt.sample_rate) {
+                    last_capture_sr_ = fmt.sample_rate;
+                    capture_fifo_frames_ = 0;
+                    capture_resampler_.configure(
+                        target_ch,
+                        static_cast<double>(fmt.sample_rate) / static_cast<double>(target_sr));
+                }
+                const size_t max_fifo = capture_fifo_.size() / target_ch;
+                const size_t copy_frames = std::min(frames, max_fifo - capture_fifo_frames_);
+                if (copy_frames > 0) {
+                    std::memcpy(
+                        capture_fifo_.data() + capture_fifo_frames_ * target_ch,
+                        data,
+                        copy_frames * target_ch * sizeof(float));
+                    capture_fifo_frames_ += copy_frames;
+                }
+                size_t consumed = 0;
+                const size_t max_out = capture_resampled_.size() / target_ch;
+                const size_t produced = capture_resampler_.process(
+                    capture_fifo_.data(),
+                    capture_fifo_frames_,
+                    consumed,
+                    capture_resampled_.data(),
+                    max_out);
+                if (consumed > 0 && consumed < capture_fifo_frames_) {
+                    const size_t remain = capture_fifo_frames_ - consumed;
+                    std::memmove(
+                        capture_fifo_.data(),
+                        capture_fifo_.data() + consumed * target_ch,
+                        remain * target_ch * sizeof(float));
+                    capture_fifo_frames_ = remain;
+                } else if (consumed >= capture_fifo_frames_) {
+                    capture_fifo_frames_ = 0;
+                }
+                if (produced > 0) {
+                    push_to_outputs(capture_resampled_.data(), produced);
+                }
+            },
+            [this](uint32_t hr, const std::string& msg) {
+                std::lock_guard<std::mutex> lock(meta_mutex_);
+                status_note_ = "Capture error (" + format_hresult(static_cast<HRESULT>(hr)) + "): " + msg;
+            });
+
+        if (!started) {
+            stop();
+            error_out = "Failed to start audio capture.";
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void MultiOutputEngine::stop() {
+    stop_generator_.store(true, std::memory_order_release);
+    if (generator_thread_.joinable()) {
+        generator_thread_.join();
+    }
+
+    capture_.stop();
+
+    std::vector<std::shared_ptr<OutputPipeline>> to_stop;
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        to_stop.swap(pipelines_);
+    }
+    for (auto& p : to_stop) {
+        p->stop();
+    }
+
+    running_.store(false, std::memory_order_release);
+    mode_.store(rfl::audio::EngineMode::Idle, std::memory_order_release);
+}
+
+void MultiOutputEngine::push_to_outputs(const float* interleaved_frames, size_t frames) {
+    if (interleaved_frames == nullptr || frames == 0) {
+        return;
+    }
+
+    const float* payload = interleaved_frames;
+    if (master_muted_.load(std::memory_order_relaxed)) {
+        const size_t samples = frames * engine_channels_.load(std::memory_order_relaxed);
+        if (samples <= mute_scratch_.size()) {
+            payload = mute_scratch_.data(); // preallocated zeros
+        }
+    }
+
+    // Snapshot shared_ptr list briefly; push_audio itself is wait-free and lock-free.
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        p->push_audio(payload, frames);
+    }
+}
+
+void MultiOutputEngine::generator_loop(rfl::audio::SignalType signal_type, double frequency_hz, double level_dbfs) {
+    const uint32_t sr = engine_sample_rate_.load(std::memory_order_relaxed);
+    const uint16_t ch = engine_channels_.load(std::memory_order_relaxed);
+    constexpr size_t kChunkFrames = 480; // 10 ms at 48 kHz
+
+    rfl::audio::SignalGenerator gen;
+    gen.configure(sr, ch, signal_type, frequency_hz, level_dbfs);
+    std::vector<float> chunk(kChunkFrames * ch, 0.0f);
+
+    MmcssScope mmcss(L"Pro Audio");
+
+    using clock = std::chrono::steady_clock;
+    const auto tick_duration = std::chrono::microseconds(10000);
+    auto next_tick = clock::now();
+
+    while (!stop_generator_.load(std::memory_order_acquire)) {
+        gen.generate(chunk.data(), kChunkFrames);
+        push_to_outputs(chunk.data(), kChunkFrames);
+        generated_frames_.fetch_add(kChunkFrames, std::memory_order_relaxed);
+
+        next_tick += tick_duration;
+        const auto now = clock::now();
+        if (next_tick > now) {
+            std::this_thread::sleep_until(next_tick);
+        } else if (now - next_tick > std::chrono::milliseconds(100)) {
+            next_tick = now;
+        }
+    }
+}
+
+void MultiOutputEngine::handle_device_change(const DeviceChangeEvent& ev) {
+    if (!running_.load(std::memory_order_acquire)) {
+        return;
+    }
+
+    if (ev.kind == DeviceChangeKind::StateChanged && ev.new_state == DEVICE_STATE_ACTIVE) {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        for (auto& p : pipelines_) {
+            if (_wcsicmp(p->endpoint_id().c_str(), ev.endpoint_id.c_str()) == 0) {
+                p->trigger_reconnect_now();
+            }
+        }
+    } else if (ev.kind == DeviceChangeKind::Added) {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        for (auto& p : pipelines_) {
+            if (_wcsicmp(p->endpoint_id().c_str(), ev.endpoint_id.c_str()) == 0) {
+                p->trigger_reconnect_now();
+            }
+        }
+    } else if (ev.kind == DeviceChangeKind::DefaultChanged && ev.default_role == eMultimedia) {
+        std::lock_guard<std::mutex> lock(meta_mutex_);
+        active_default_endpoint_id_ = ev.endpoint_id;
+    }
+}
+
+bool MultiOutputEngine::set_output_volume(const std::wstring& endpoint_id, float volume) {
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        if (_wcsicmp(p->endpoint_id().c_str(), endpoint_id.c_str()) == 0) {
+            p->set_volume(volume);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MultiOutputEngine::set_output_muted(const std::wstring& endpoint_id, bool muted) {
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        if (_wcsicmp(p->endpoint_id().c_str(), endpoint_id.c_str()) == 0) {
+            p->set_muted(muted);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool MultiOutputEngine::set_output_delay_ms(const std::wstring& endpoint_id, double delay_ms) {
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        if (_wcsicmp(p->endpoint_id().c_str(), endpoint_id.c_str()) == 0) {
+            p->set_delay_ms(delay_ms);
+            return true;
+        }
+    }
+    return false;
+}
+
+void MultiOutputEngine::set_master_mute(bool muted) {
+    master_muted_.store(muted, std::memory_order_release);
+}
+
+void MultiOutputEngine::set_sync_config(const rfl::audio::SyncConfig& sync_config) {
+    current_sync_config_ = sync_config;
+    std::lock_guard<std::mutex> lock(pipelines_mutex_);
+    for (auto& p : pipelines_) {
+        p->set_sync_config(sync_config);
+    }
+}
+
+bool MultiOutputEngine::add_output(const EngineOutputSelection& selection, std::string& error_out) {
+    if (!running_.load(std::memory_order_acquire)) {
+        error_out = "Engine is not running.";
+        return false;
+    }
+
+    rfl::audio::DeviceEndpointInfo meta{};
+    enumerator_.get_endpoint_info(selection.endpoint_id, meta, false);
+
+    std::wstring default_id;
+    {
+        std::lock_guard<std::mutex> lock(meta_mutex_);
+        default_id = active_default_endpoint_id_;
+    }
+
+    OutputPipelineConfig pcfg{};
+    pcfg.endpoint_id = selection.endpoint_id;
+    pcfg.friendly_name = meta.friendly_name.empty() ? selection.endpoint_id : meta.friendly_name;
+    pcfg.transport = meta.transport;
+    pcfg.input_sample_rate = engine_sample_rate_.load(std::memory_order_relaxed);
+    pcfg.input_channels = engine_channels_.load(std::memory_order_relaxed);
+    pcfg.initial_volume = selection.volume;
+    pcfg.initial_muted = selection.muted;
+    pcfg.initial_delay_ms = selection.manual_delay_ms;
+    pcfg.prefer_audio_client3 = prefer_client3_.load(std::memory_order_relaxed);
+    pcfg.sync_config = current_sync_config_;
+    pcfg.skip_render_for_default_mirror =
+        (mode_.load(std::memory_order_relaxed) == rfl::audio::EngineMode::MirrorLoopback &&
+         !default_id.empty() &&
+         _wcsicmp(selection.endpoint_id.c_str(), default_id.c_str()) == 0);
+
+    auto pipeline = std::make_shared<OutputPipeline>(pcfg);
+
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        if (pipelines_.size() >= kMaxOutputs) {
+            error_out = "Maximum output count reached.";
+            return false;
+        }
+        for (const auto& existing : pipelines_) {
+            if (_wcsicmp(existing->endpoint_id().c_str(), selection.endpoint_id.c_str()) == 0) {
+                error_out = "Endpoint already active.";
+                return false;
+            }
+        }
+        pipelines_.push_back(pipeline);
+    }
+
+    pipeline->start();
+    return true;
+}
+
+bool MultiOutputEngine::remove_output(const std::wstring& endpoint_id) {
+    std::shared_ptr<OutputPipeline> removed;
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        auto it = std::find_if(pipelines_.begin(), pipelines_.end(), [&](const auto& p) {
+            return _wcsicmp(p->endpoint_id().c_str(), endpoint_id.c_str()) == 0;
+        });
+        if (it == pipelines_.end()) {
+            return false;
+        }
+        removed = *it;
+        pipelines_.erase(it);
+    }
+    if (removed) {
+        removed->stop();
+    }
+    return true;
+}
+
+EngineStatusSnapshot MultiOutputEngine::status() const {
+    EngineStatusSnapshot snap{};
+    snap.is_running = running_.load(std::memory_order_acquire);
+    snap.mode = mode_.load(std::memory_order_acquire);
+    snap.capture_kind = capture_.active_kind();
+    snap.engine_sample_rate = engine_sample_rate_.load(std::memory_order_relaxed);
+    snap.engine_channels = engine_channels_.load(std::memory_order_relaxed);
+    snap.capture_frames = (snap.mode == rfl::audio::EngineMode::TestTone)
+        ? generated_frames_.load(std::memory_order_relaxed)
+        : capture_.frames_captured();
+
+    {
+        std::lock_guard<std::mutex> lock(meta_mutex_);
+        snap.default_endpoint_id = active_default_endpoint_id_;
+        snap.note = status_note_;
+    }
+
+    std::vector<std::shared_ptr<OutputPipeline>> copy;
+    {
+        std::lock_guard<std::mutex> lock(pipelines_mutex_);
+        copy = pipelines_;
+    }
+    snap.outputs.reserve(copy.size());
+    for (const auto& p : copy) {
+        snap.outputs.push_back(p->snapshot());
+    }
+    return snap;
+}
+
+} // namespace rfl::win
